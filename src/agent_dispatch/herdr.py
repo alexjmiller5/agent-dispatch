@@ -32,3 +32,54 @@ class Herdr:
         if args[:2] == ("agent", "read"):
             return result.stdout
         return json.loads(result.stdout) if result.stdout.strip() else {}
+
+    def get(self, name, task):
+        return self("agent", "get", name)
+
+    def start(self, name, spec, cwd, title, workspace, task):
+        destination = ("--workspace", workspace) if workspace else ()
+        created = self(
+            "tab",
+            "create",
+            *destination,
+            "--cwd",
+            str(cwd),
+            "--label",
+            title,
+            "--no-focus",
+        )
+        tab = created["result"]["tab"]["tab_id"]
+        pane = created["result"]["root_pane"]["pane_id"]
+        try:
+            self(
+                "agent",
+                "start",
+                name,
+                "--kind",
+                spec.kind,
+                "--pane",
+                pane,
+                "--timeout",
+                "90000",
+                "--",
+                *spec.args(),
+            )
+        except HerdrError:
+            self.close(tab)
+            raise
+        return tab
+
+    def ready(self, name):
+        self("agent", "wait", name, "--until", "idle", "--timeout", "90000")
+
+    def prompt(self, name, text):
+        self("agent", "prompt", name, text, "--wait", "--until", "working", "--timeout", "30000")
+
+    def enter(self, name):
+        self("agent", "send-keys", name, "enter")
+
+    def close(self, tab):
+        try:
+            self("tab", "close", tab)
+        except HerdrError:
+            pass

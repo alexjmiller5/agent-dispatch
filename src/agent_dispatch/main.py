@@ -13,6 +13,7 @@ import structlog
 from .config import CredentialError, Settings, resolve_token
 from .dispatch import DEFAULT_PROMPT, Dispatcher, quota_axi
 from .herdr import Herdr
+from .core import Core
 from .hub import Hub, HubError
 
 log = structlog.get_logger()
@@ -74,7 +75,12 @@ def cli(argv: list[str] | None = None) -> int:
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     hub = Hub(settings.hub_url, lambda: resolve_token(settings))
     dispatcher = Dispatcher(
-        hub, settings, Herdr(settings.herdr, settings.herdr_session), quota_axi(settings)
+        hub,
+        settings,
+        Core(settings.core)
+        if settings.runtime == "core"
+        else Herdr(settings.herdr, settings.herdr_session),
+        quota_axi(settings),
     )
     if command == "once":
         dispatcher.reconcile()

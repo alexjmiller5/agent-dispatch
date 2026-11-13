@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from agent_dispatch.herdr import HerdrError
+from agent_dispatch.herdr import Herdr, HerdrError
 
 SUB = "1d6f0a52-8c1e-4b0e-9a57-3e2f4c6b7d80"
 URL = "https://hub.example"
@@ -117,7 +117,7 @@ class FakeHub:
         return httpx.Response(200, json={"id": row["id"], "revision": {}})
 
 
-class FakeHerdr:
+class FakeHerdr(Herdr):
     """Records every herdr call; `fail` maps 'group verb' to the error it raises."""
 
     def __init__(self, agents=None, fail=None, hooks=None):

@@ -150,3 +150,24 @@ not physical power-loss survival. Storage hardware/filesystem guarantees still
 apply; Apple describes forced flushes as best effort. See Apple's
 [fsync manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
 and [storage guidance](https://developer.apple.com/documentation/xcode/reducing-disk-writes).
+
+## Native desktop sessions
+
+Set `AGENT_DISPATCH_RUNTIME=core` (Nix: `services.agent-dispatch.runtime = "core"`)
+and `AGENT_DISPATCH_HERDR_WORKSPACE` to an existing native space ID. Inspect
+`herdr-app ls` or the core's `doc.get` document `herdr-app` to find that ID.
+`AGENT_DISPATCH_CORE` selects the executable (default `herdr-core`). The default
+runtime remains `tui` for existing installs.
+
+Native dispatch starts an unparented, named terminal with the task ID label and
+`herdr.space`, making it visible in the desktop app. Codex runs with `--no-daemon`.
+The job waits for reported idle readiness and sends only if it is still idle.
+Blocked startup stays visible for a person to resolve; it is never force-prompted.
+A send without a working acknowledgement retains `delivering` for operator
+reconciliation, never automatic resend. A finished or mismatched named terminal
+is refused. Existing TUI handoff receipts remain authoritative after switching.
+
+On a phone connected over SSH/Mosh, `herdr-core` opens the native terminal picker;
+`herdr-core attach <terminal-id>` attaches directly. Ctrl+\ detaches without
+ending the agent. Phone and desktop attach to the same terminal, not copied
+conversations. Native credentials/enrollment remain in the installed agents.

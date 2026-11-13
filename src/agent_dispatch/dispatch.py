@@ -152,7 +152,7 @@ class Dispatcher:
             return self.mark(task, {"dispatch": "Started"})
         name = agent_name(task)
         try:
-            self.herdr("agent", "get", name)
+            self.herdr.get(name, task)
             if phase == "blank" and not self.deliver(name, row):
                 return
             log.info("adopting existing agent", task=task, agent=name)
@@ -251,34 +251,26 @@ class Dispatcher:
         return None, f"no agent quota left ({seen}; minimum {floor:g}%)"
 
     def launch(self, name: str, spec: AgentSpec, row: dict) -> bool:
-        workspace = (
-            ("--workspace", self.settings.herdr_workspace) if self.settings.herdr_workspace else ()
-        )
         self.handoffs.write(row["id"], "blank")
-        created = self.herdr(
-            "tab", "create", *workspace, "--cwd", str(self.settings.cwd),
-            "--label", short_label(row["title"]), "--no-focus",
-        )  # fmt: skip
-        tab = created["result"]["tab"]["tab_id"]
-        pane = created["result"]["root_pane"]["pane_id"]
+        tab = self.herdr.start(
+            name,
+            spec,
+            self.settings.cwd,
+            short_label(row["title"]),
+            self.settings.herdr_workspace,
+            row["id"],
+        )
         try:
-            self.herdr(
-                "agent", "start", name, "--kind", spec.kind, "--pane", pane,
-                "--timeout", "90000", "--", *spec.args(),
-            )  # fmt: skip
             return self.deliver(name, row)
         except HerdrError:
             if self.handoffs.read(row["id"]) == "delivering":
                 # The prompt may have reached the agent. Never close it or resend.
                 return False
-            try:
-                self.herdr("tab", "close", tab)
-            except HerdrError:
-                pass
+            self.herdr.close(tab)
             raise
 
     def deliver(self, name: str, row: dict) -> bool:
-        self.herdr("agent", "wait", name, "--until", "idle", "--timeout", "90000")
+        self.herdr.ready(name)
         current = self.read(row["id"])
         if not current or not self.eligible(current):
             return False
@@ -292,16 +284,14 @@ class Dispatcher:
             return False
         self.handoffs.write(row["id"], "delivering")
         try:
-            self.herdr(
-                "agent", "prompt", name, text, "--wait", "--until", "working", "--timeout", "30000"
-            )
+            self.herdr.prompt(name, text)
         except HerdrError as error:
             if error.code != "agent_prompt_stalled":
                 raise
             current = self.read(row["id"])
             if not current or not self.eligible(current):
                 return False
-            self.herdr("agent", "send-keys", name, "enter")  # never resend the text
+            self.herdr.enter(name)  # never resend the text
         self.handoffs.write(row["id"], "delivered")
         return True
 

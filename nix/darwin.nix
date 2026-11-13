@@ -23,6 +23,8 @@ let
     AGENT_DISPATCH_SUBSCRIPTION_ID = cfg.subscriptionId;
     AGENT_DISPATCH_STATE_DIR = cfg.stateDir;
     AGENT_DISPATCH_HERDR_SESSION = cfg.herdrSession;
+    AGENT_DISPATCH_RUNTIME = cfg.runtime;
+    AGENT_DISPATCH_CORE = cfg.core;
     AGENT_DISPATCH_CWD = cfg.cwd;
     AGENT_DISPATCH_PROMPT_FILE = cfg.promptFile;
     AGENT_DISPATCH_DAY_START_MINUTES = toString cfg.dayStartMinutes;
@@ -106,6 +108,18 @@ in
       example = [ "/usr/bin/security" "find-generic-password" "-s" "agent-dispatch" "-a" "hub" "-w" ];
     };
 
+    runtime = lib.mkOption {
+      type = lib.types.enum [ "tui" "core" ];
+      default = "tui";
+      description = "Herdr runtime: legacy TUI or native desktop core.";
+    };
+
+    core = lib.mkOption {
+      type = lib.types.str;
+      default = "herdr-core";
+      description = "Native core executable on the service PATH.";
+    };
+
     herdrSession = lib.mkOption {
       type = lib.types.str;
       default = "default";
@@ -115,7 +129,7 @@ in
     herdrWorkspace = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Herdr workspace id for new tabs (null: Herdr's choice).";
+      description = "TUI workspace id, or required native herdr.space id when runtime is core.";
       example = "w1";
     };
 

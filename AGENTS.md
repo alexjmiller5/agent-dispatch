@@ -14,10 +14,10 @@ agent choice, install and service setup.
 - `src/agent_dispatch/hub.py` - durable-pull-v1 poll/ack, projected pulls,
   revision-checked patches. Never a hot loop: 401/403 and a missing credential
   wait an hour, 429/5xx honor Retry-After or back off 1 to 60 s.
-- `src/agent_dispatch/herdr.py` - the herdr CLI as a function; errors carry
-  Herdr's error code.
+- `src/agent_dispatch/herdr.py` - legacy TUI lifecycle adapter; errors carry Herdr's error code.
+- `src/agent_dispatch/core.py` - native desktop lifecycle via core JSON-RPC, explicit space labels, idle-only sends and exact task ownership.
 - `src/agent_dispatch/dispatch.py` - one task: guards, adopt-by-agent-name,
-  agent choice (title alias, then quota-axi), tab create -> agent start bare ->
+  agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the
   `Started` / `Failed` patch.
 - `src/agent_dispatch/main.py` - the watch loop and CLI (`watch`, `once`, `prompt`).
@@ -72,3 +72,7 @@ uv + pytest + Ruff, venv and bytecode outside the iCloud checkout (justfile).
 branches. Deploy = push, then bump the flake input in the consumer's nix-config
 and rebuild that Mac; verify `launchctl list com.alexmiller.agent-dispatch` and
 the log (`just logs`).
+
+Native core selection is opt-in through `runtime = "core"`, with an explicit
+native space ID in `herdrWorkspace`. Uncertain prompt delivery never repeats.
+Native startup failures preserve the terminal for auth/trust review.
