@@ -160,6 +160,8 @@ class Dispatcher:
         except HerdrError as error:
             if self.handoffs.read(task) == "delivering":
                 return
+            if error.code in ("auth_pending", "not_ready"):
+                return
             if error.code != "agent_not_found":
                 return self.fail(task, f"Herdr is unavailable: {error}")
         spec, why = self.choose(row["title"] or "")
@@ -173,6 +175,9 @@ class Dispatcher:
             if not self.launch(name, spec, row):
                 return
         except HerdrError as error:
+            if error.code in ("auth_pending", "not_ready"):
+                log.info("capture queued", task=task, reason=str(error))
+                return
             return self.fail(task, f"Could not start an agent ({spec.kind}): {error}")
         log.info("dispatched", task=task, agent=name, kind=spec.kind, model=spec.model, why=why)
         self.mark(task, {"dispatch": "Started"})

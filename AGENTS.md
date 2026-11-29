@@ -75,4 +75,9 @@ the log (`just logs`).
 
 Native core selection is opt-in through `runtime = "core"`, with an explicit
 native space ID in `herdrWorkspace`. Uncertain prompt delivery never repeats.
-Native startup failures preserve the terminal for auth/trust review.
+Native startup failures stay Requested for automatic retry, retaining a blank
+receipt. Native credential status is checked before creating a terminal. One
+unresolved startup per provider holds later launches across restarts. A blank
+Codex sign-in screen can be restarted in its existing terminal after external
+sign-in succeeds; session-bearing, active and uncertain-delivery processes are
+never restarted. Authentication stays in the agent's native store.

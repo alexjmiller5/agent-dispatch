@@ -16,6 +16,9 @@ class FakeCore(Core):
         self.started = True
         self.send_error = False
 
+    def authenticated(self, kind):
+        return True
+
     def rpc(self, method, **params):
         self.calls.append((method, params))
         name = params.get("terminal", params.get("name"))
@@ -71,7 +74,7 @@ def test_native_never_sends_without_idle_readiness(tmp_path, status):
     core.ready_status = status
     d.reconcile()
     assert not any(m == "terminal.send" for m, _ in core.calls)
-    assert fake.rows[TASK]["dispatch"] == "Failed"
+    assert fake.rows[TASK]["dispatch"] == "Requested"
     # Keep the terminal visible so a person can resolve auth/trust dialogs.
     assert not any(m == "terminal.kill" for m, _ in core.calls)
 
@@ -166,3 +169,196 @@ def test_native_missing_space_fails_before_launch():
     with pytest.raises(HerdrError, match="space"):
         core.start("task-example", AgentSpec(kind="claude"), "/tmp", "Test Task", "missing", TASK)
     assert not any(m == "terminal.run" for m, _ in core.calls)
+
+
+def test_native_start_checks_auth_before_creating_any_terminal(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=1, stdout="", stderr="Not logged in")
+
+    monkeypatch.setattr("agent_dispatch.core.subprocess.run", run)
+    core = FakeCore()
+    core.authenticated = Core.authenticated.__get__(core)
+    with pytest.raises(HerdrError) as caught:
+        core.start("task-example", AgentSpec(kind="codex"), "/tmp", "Test Task", "space-id", TASK)
+    assert caught.value.code == "auth_pending"
+    assert calls == [["codex", "login", "status"]]
+    assert not any(m == "terminal.run" for m, _ in core.calls)
+
+
+def test_native_startup_waits_in_queue_and_resumes_without_duplicate(tmp_path):
+    fake, core, d = setup(tmp_path)
+    core.ready_status = None
+    d.reconcile()
+    assert fake.rows[TASK]["dispatch"] == "Requested"
+    assert d.handoffs.read(TASK) == "blank"
+    core.ready_status = "idle"
+    Dispatcher(d.hub, d.settings, core, lambda: {}).reconcile()
+    assert fake.rows[TASK]["dispatch"] == "Started"
+    assert sum(m == "terminal.run" for m, _ in core.calls) == 1
+    assert sum(m == "terminal.send" for m, _ in core.calls) == 1
+
+
+def test_native_auth_missing_keeps_capture_requested(tmp_path, monkeypatch):
+    fake, core, d = setup(tmp_path)
+
+    def unavailable(*args):
+        raise HerdrError("auth_pending", "Sign in once")
+
+    monkeypatch.setattr(core, "start", unavailable)
+    d.reconcile()
+    assert fake.rows[TASK]["dispatch"] == "Requested"
+    assert not any(m == "terminal.send" for m, _ in core.calls)
+
+
+@pytest.mark.parametrize(
+    "kind,code,output,expected",
+    [
+        ("codex", 0, "Logged in using ChatGPT", True),
+        ("codex", 1, "", False),
+        ("claude", 0, '{"loggedIn":true}', True),
+        ("claude", 0, '{"loggedIn":false}', False),
+        ("claude", 0, "broken", False),
+    ],
+)
+def test_native_auth_uses_supported_native_status(monkeypatch, kind, code, output, expected):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "agent_dispatch.core.subprocess.run",
+        lambda *a, **k: SimpleNamespace(returncode=code, stdout=output),
+    )
+    assert Core().authenticated(kind) is expected
+
+
+def test_native_waiting_startup_blocks_more_tabs_across_restart():
+    core = FakeCore()
+    original = core.rpc
+
+    def rpc(method, **params):
+        if method == "terminal.list":
+            return {
+                "terminals": [
+                    {
+                        "state": "live",
+                        "labels": {"dispatch.task": "other"},
+                        "status": None,
+                        "foreground": {"name": "codex"},
+                    }
+                ]
+            }
+        return original(method, **params)
+
+    core.rpc = rpc
+    with pytest.raises(HerdrError) as caught:
+        core.start("task-example", AgentSpec(kind="codex"), "/tmp", "Test Task", "space-id", TASK)
+    assert caught.value.code == "auth_pending"
+    assert not any(m == "terminal.run" for m, _ in core.calls)
+
+
+def test_native_external_login_restarts_only_unsent_auth_screen(monkeypatch):
+    core = FakeCore()
+    core.ready_status = None
+    before = {
+        "address": "t9",
+        "state": "live",
+        "status": None,
+        "pid": 123,
+        "argv": ["codex", "--no-daemon"],
+        "labels": {"dispatch.task": TASK},
+        "foreground": {"name": "codex", "pid": 123},
+    }
+    after = {**before, "pid": 456, "foreground": {"name": "zsh", "pid": 456}}
+    killed = []
+    original = core.rpc
+
+    def rpc(method, **params):
+        if method == "terminal.get":
+            return after if killed else before
+        if method == "terminal.read":
+            return {"text": "Choose how you want to use Codex."}
+        if method == "terminal.send":
+            assert params["text"] == "codex --no-daemon"
+            core.ready_status = "idle"
+        return original(method, **params)
+
+    core.rpc = rpc
+    monkeypatch.setattr("os.kill", lambda pid, sig: killed.append(pid))
+    core.ready("task-example")
+    assert killed == [123]
+
+
+@pytest.mark.parametrize("signed_in,session", [(False, None), (True, "existing-session")])
+def test_auth_recovery_never_restarts_logged_out_or_session_bearing_agents(
+    monkeypatch, signed_in, session
+):
+    core = FakeCore()
+    labels = {"dispatch.task": TASK}
+    if session:
+        labels["session.id"] = session
+    core.terminals["task-example"] = {
+        "state": "live",
+        "status": None,
+        "pid": 123,
+        "argv": ["codex"],
+        "foreground": {"pid": 123},
+        "labels": labels,
+    }
+    core.authenticated = lambda kind: signed_in
+    original = core.rpc
+    core.rpc = lambda method, **params: (
+        {"text": "Choose how you want to use Codex."}
+        if method == "terminal.read"
+        else original(method, **params)
+    )
+    monkeypatch.setattr("os.kill", lambda *args: pytest.fail("must not terminate"))
+    core.recover_auth("task-example")
+    assert not any(m == "terminal.send" for m, _ in core.calls)
+
+
+def test_auth_recovery_resumes_retained_shell_after_daemon_restart():
+    import json
+
+    core = FakeCore()
+    core.terminals["task-example"] = {
+        "state": "live",
+        "pid": 456,
+        "foreground": {"name": "zsh", "pid": 456},
+        "argv": ["zsh", "-l"],
+        "status": None,
+        "labels": {
+            "dispatch.task": TASK,
+            "dispatch.auth-restart": json.dumps(
+                {"argv": ["codex", "--no-daemon"], "pid": 123, "phase": "stopping"}
+            ),
+        },
+    }
+    core.recover_auth("task-example")
+    send = next(p for m, p in core.calls if m == "terminal.send")
+    assert send["text"] == "codex --no-daemon"
+    retained = next(p for m, p in core.calls if m == "terminal.label")
+    assert json.loads(retained["labels"]["dispatch.auth-restart"])["phase"] == "launching"
+
+
+def test_auth_recovery_never_replays_uncertain_shell_send():
+    import json
+
+    core = FakeCore()
+    core.terminals["task-example"] = {
+        "state": "live",
+        "pid": 456,
+        "foreground": {"name": "zsh", "pid": 456},
+        "labels": {
+            "dispatch.task": TASK,
+            "dispatch.auth-restart": json.dumps(
+                {"argv": ["codex"], "pid": 123, "phase": "launching"}
+            ),
+        },
+    }
+    with pytest.raises(HerdrError, match="Uncertain"):
+        core.recover_auth("task-example")
+    assert not any(m == "terminal.send" for m, _ in core.calls)

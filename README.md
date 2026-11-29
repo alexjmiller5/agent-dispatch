@@ -162,7 +162,19 @@ runtime remains `tui` for existing installs.
 Native dispatch starts an unparented, named terminal with the task ID label and
 `herdr.space`, making it visible in the desktop app. Codex runs with `--no-daemon`.
 The job waits for reported idle readiness and sends only if it is still idle.
-Blocked startup stays visible for a person to resolve; it is never force-prompted.
+Captures wait as Requested while native sign-in is missing. The daemon checks
+the installed agent's native credential status before opening any tab and
+rechecks queued tasks during its normal reconciliation (at most the long-poll
+hold plus 30 seconds after sign-in). Sign in once with the installed agent
+on this host, for example `codex login --device-auth` or `claude auth login`;
+credentials remain agent-managed, never copied into this service.
+Startup that is not ready also stays Requested and retains its blank receipt.
+Only one unresolved startup per provider may hold the queue. Once a blank
+Codex sign-in screen can use an externally restored login, its process restarts
+in the same terminal and receives the prompt after reporting idle. Existing
+sessions and uncertain prompt deliveries are never restarted or replayed.
+Other startup dialogs stay visible for a person to resolve; they are never
+force-prompted.
 A send without a working acknowledgement retains `delivering` for operator
 reconciliation, never automatic resend. A finished or mismatched named terminal
 is refused. Existing TUI handoff receipts remain authoritative after switching.
