@@ -55,16 +55,16 @@
 **Files:** Modify `nix/darwin.nix`, `README.md`, `AGENTS.md`.
 
 - [x] Expose generic scheduler enable, earliest date and stream options in the shipped module, keeping defaults off.
-- [x] Run complete pytest suite, Ruff, mutation probes and Nix evaluation. Full package build remains an activation prerequisite.
+- [x] Run complete pytest suite, Ruff, mutation probes and Nix evaluation. The isolated package build and CLI flake check also pass; full host proof-build remains an installation prerequisite.
 - [x] Obtain one independent source review and address important findings with failing regressions first.
-- [ ] Commit all safe changes and push source; verify remote head. Preserve activation/access holds and publish exact next steps.
+- [x] Commit all safe changes and push source; verify remote head. Preserve activation/access holds and publish exact next steps.
 
 ## Verification ledger
 
 - Calendar and due-dispatch regressions failed before implementation, then passed.
 - Independent review identified pagination ordering/413, origin settlement, concurrent writers, unavailable preview and staged-Enter races. All concrete findings received failing regression tests and fixes.
-- Full suite: 208 passed, including the actual recurring-task producer contract. Ruff lint/format clean; module parses; Nix flake evaluation passes without building.
+- Full suite: 208 passed, including the actual recurring-task producer contract. Ruff lint/format clean; module parses; Nix package build and flake CLI check pass on aarch64-darwin. The packaged CLI and binary offline timezone lookup both run. Other platforms were not built.
 - Nine deliberate mutations caught: early hour, old location, early timestamp, missing writer lock, lost origin, withdrawal overwrite, stale final zone, missing page shrink, missing auth backoff.
 - Ruling: use complete scans instead of cross-scan cursor reuse because the stream API permits new objects to sort behind a previously returned page. Shared snapshots last at most 30 seconds; delivery forces refresh. Cost: large streams may delay readiness and must be measured before activation.
 - Ruling: do not repeat approval for source implementation already explicitly approved. Work stays in the assigned session; only the independent review is delegated.
-- Runtime package build, consumer stream grant, installation and initial candidate activation remain unverified. No native agent test session, live task mutation from the dispatcher, enrollment or deployment was performed.
+- Consumer stream grant, full host proof-build, installation, scan-time measurement and initial candidate activation remain unverified. No native agent test session, live task mutation from the dispatcher, enrollment or deployment was performed.
