@@ -37,6 +37,66 @@ Set `Requested` again to retry a `Failed` task. A task whose agent is still
 running in Herdr (agent name `task-<first 16 hex of the id>`) is adopted, never
 launched twice.
 
+## Automatic due tasks (opt-in)
+
+Set `AGENT_DISPATCH_DUE_TASKS_ENABLED=true` and
+`AGENT_DISPATCH_DUE_TASKS_SINCE=YYYY-MM-DD` to admit an explicit earliest due
+date. The module exposes `dueTasks.enable`, `dueTasks.since` and
+`dueTasks.locationStream` (default `location`). It defaults off; existing
+explicit requests keep their configured task-calendar behavior.
+
+Automatic dispatch selects dated, live `To Do` tasks in lane `AI` whose dispatch
+and agent session history are blank. It uses 05:00 in the timezone of the newest
+valid live OwnTracks fix in the configured Soma stream. The event timestamp
+(`tst`), not arrival order, chooses the fix. Old fixes remain usable indefinitely;
+missing location or a failed stream read holds automatic work. Coordinates are
+resolved locally with [tzfpy](https://github.com/ringsaturn/tzfpy), without sending
+them to a geocoder. Its simplified timezone boundaries can differ near a border.
+The host's IANA timezone database handles daylight saving.
+
+A date-only task becomes eligible at 05:00 on that date. A timestamp uses the
+later of that local morning and its explicit instant; floating timestamps use
+the location zone. Dates are never rewritten. Outages or blockers can delay an
+attempt; once eligible again, an overdue task is attempted once. Reconciliation
+runs at most about 30 seconds apart while healthy, in addition to scan and agent
+startup time. No-quota automatic tasks stay pending for a later pass. Prior
+attempts, Failed/Started rows, task history, all existing holds and uncertain
+receipts prevent automatic relaunch. Explicit `Requested` remains the retry path.
+
+The same task is handed directly to the existing agent pipeline and moves to
+`Started` after delivery. No new task or Synapse classification is created, and
+agent delivery does not complete the task. Blank/delivering/delivered receipts
+protect automatic deliveries across restarts too. Automatic receipts retain
+origin intent and settlement state atomically with the phase; old plain receipts
+remain explicit. A stable per-task advisory lock serializes watcher and CLI
+mutations. Do not remove lock files while a process may be running.
+
+`agent-dispatch due-preview` prints currently eligible IDs, titles and due dates,
+without patching tasks or launching agents. Missing location/access makes preview
+fail with a nonzero exit instead of reporting an empty backlog. Diagnostics use
+stderr, separate from the JSON result. It enables evaluation only for that
+invocation and still requires an explicit `dueTasks.since` or environment cutoff.
+Review its exact candidate set before enabling the daemon. A preview is a
+snapshot: edits and clock changes are rechecked before actual delivery.
+
+The consumer needs **one additional exact grant**:
+`streams:read:<configured-location-stream>`. This permits only the stream's
+supported read APIs. Use the app's own enrolled credential, never an operator
+credential or another consumer's token. The reader performs a complete stream scan at least every 30 seconds while
+needed, and forces a fresh complete scan immediately before automatic delivery.
+Opaque page cursors are never reused across scans: a later append may sort
+behind an earlier page. HTTP 413 retries the same page at smaller limits down
+to one object. A partial/failed scan never replaces the last complete selection.
+The snapshot is shared across candidate evaluations. Very large streams can
+delay the first scan and delivery; monitor scan time before activation.
+Restart reconstructs the selection from the stream; no coordinates or credentials
+are cached on disk. A rejected credential backs off for one hour for automatic
+work, leaving the explicit request loop available.
+
+Source installation, consumer grant enrollment and initial backlog activation
+are separate operations. Keep the scheduler disabled until the package/module
+checks, stream access and reviewed candidate floor are verified.
+
 ## Which agent
 
 1. An alias named in the title wins (whole words, longest first, no quota

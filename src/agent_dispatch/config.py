@@ -7,6 +7,7 @@ its caller uses.
 
 import os
 import subprocess
+from datetime import date
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -64,6 +65,9 @@ class Settings(BaseSettings):
     token_command: list[str] | None = None
     state_dir: Path = Field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state"))
     hold_seconds: int = Field(default=30, ge=0, le=30)
+    due_tasks_enabled: bool = False
+    due_tasks_since: date | None = None
+    location_stream: str = "location"
     time_zone: str | None = None  # absent: the host local calendar
     day_start_minutes: int = Field(default=0, ge=0, le=1439)
     # Herdr destination for agent tabs; cwd is where each agent session starts.
@@ -82,6 +86,15 @@ class Settings(BaseSettings):
     fallback_agent: str = "codex"  # used when the default's provider has none
     quota_axi: str = "quota-axi"
     min_quota_percent: float = Field(default=1, ge=0, le=100)
+
+    @field_validator("location_stream")
+    @classmethod
+    def valid_stream(cls, value):
+        import re
+
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
+            raise ValueError("location_stream must be a stream name")
+        return value
 
     @field_validator("time_zone")
     @classmethod
@@ -111,6 +124,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def known_agents(self):
+        if self.due_tasks_enabled and self.due_tasks_since is None:
+            raise ValueError("due_tasks_since is required before enabling automatic dispatch")
         for name in (self.default_agent, self.fallback_agent):
             if name not in self.agents:
                 raise ValueError(f"agent {name!r} is not in the agents table")

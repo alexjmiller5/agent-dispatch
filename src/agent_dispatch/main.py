@@ -2,9 +2,11 @@
 
 agent-dispatch watch    reconcile, then long-poll the subscription forever
 agent-dispatch once     one reconciliation pass over Requested tasks, no polling
+agent-dispatch due-preview  list eligible automatic tasks without launching or patching
 agent-dispatch prompt   print the prompt template in effect (copy it to edit)
 """
 
+import json
 import sys
 import time
 
@@ -55,19 +57,28 @@ def watch(
 
 
 def cli(argv: list[str] | None = None) -> int:
+    previous = structlog.get_config()
+    try:
+        return _cli(argv)
+    finally:
+        structlog.configure(**previous)
+
+
+def _cli(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     command = args[0] if args else "--help"
-    if command not in ("watch", "once", "prompt"):
+    if command not in ("watch", "once", "prompt", "due-preview"):
         print(__doc__.strip(), file=sys.stderr)
         return 0 if command in ("-h", "--help") else 2
     structlog.configure(
+        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
         processors=[
             structlog.processors.TimeStamper(fmt="iso", utc=True),
             structlog.processors.add_log_level,
             structlog.processors.JSONRenderer(),
-        ]
+        ],
     )
-    settings = Settings()
+    settings = Settings(due_tasks_enabled=True) if command == "due-preview" else Settings()
     if command == "prompt":
         path = settings.prompt_file
         print(path.read_text() if path.exists() else DEFAULT_PROMPT, end="")
@@ -82,7 +93,14 @@ def cli(argv: list[str] | None = None) -> int:
         else Herdr(settings.herdr, settings.herdr_session),
         quota_axi(settings),
     )
-    if command == "once":
+    if command == "due-preview":
+        try:
+            candidates = dispatcher.due_candidates()
+        except HubError as error:
+            print(f"due preview unavailable: {error}", file=sys.stderr)
+            return 1
+        print(json.dumps([{k: row[k] for k in ("id", "title", "due_date")} for row in candidates]))
+    elif command == "once":
         dispatcher.reconcile()
     else:
         log.info("watching", hub=settings.hub_url, subscription=settings.subscription_id)

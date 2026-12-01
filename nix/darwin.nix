@@ -27,11 +27,14 @@ let
     AGENT_DISPATCH_CORE = cfg.core;
     AGENT_DISPATCH_CWD = cfg.cwd;
     AGENT_DISPATCH_PROMPT_FILE = cfg.promptFile;
+    AGENT_DISPATCH_DUE_TASKS_ENABLED = lib.boolToString cfg.dueTasks.enable;
+    AGENT_DISPATCH_LOCATION_STREAM = cfg.dueTasks.locationStream;
     AGENT_DISPATCH_DAY_START_MINUTES = toString cfg.dayStartMinutes;
   }
   // lib.optionalAttrs (cfg.credentialCommand != [ ]) {
     AGENT_DISPATCH_TOKEN_COMMAND = builtins.toJSON cfg.credentialCommand;
   }
+  // optional "AGENT_DISPATCH_DUE_TASKS_SINCE" cfg.dueTasks.since
   // optional "AGENT_DISPATCH_TIME_ZONE" cfg.timeZone
   // optional "AGENT_DISPATCH_HERDR_WORKSPACE" cfg.herdrWorkspace
   // optional "AGENT_DISPATCH_DEFAULT_AGENT" cfg.defaultAgent
@@ -140,6 +143,20 @@ in
       description = "Directory each agent session starts in.";
     };
 
+    dueTasks = {
+      enable = lib.mkEnableOption "automatic AI due-task dispatch at 05:00 in the last known location timezone";
+      since = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Earliest due date (YYYY-MM-DD) admitted to automatic dispatch. Required to enable; older backlog stays untouched.";
+      };
+      locationStream = lib.mkOption {
+        type = lib.types.str;
+        default = "location";
+        description = "Soma stream carrying live OwnTracks location fixes; needs this consumer's exact streams:read grant.";
+      };
+    };
+
     timeZone = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -214,6 +231,11 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [ {
+      assertion = !cfg.dueTasks.enable || cfg.dueTasks.since != null;
+      message = "Agent Dispatch automatic due tasks require dueTasks.since before activation.";
+    } ];
+
     environment.systemPackages = [ wrapper ];
 
     system.activationScripts.postActivation.text = lib.mkAfter ''

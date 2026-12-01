@@ -84,6 +84,22 @@ class Hub:
             if not after:
                 return out
 
+    def stream_page(self, stream: str, cursor: str | None = None) -> dict:
+        params = {"limit": 20}
+        if cursor is not None:
+            params["cursor"] = cursor
+        while True:
+            response = self.request("GET", f"/v1/streams/{stream}/records", params=params)
+            if response.status_code != 413 or params["limit"] == 1:
+                break
+            params["limit"] = max(1, params["limit"] // 2)
+        if response.status_code >= 400:
+            raise HubError(f"location stream read: {response.status_code}")
+        try:
+            return response.json()
+        except ValueError:
+            raise HubError("invalid location stream response") from None
+
     def patch(self, table: str, row_id: str, values: dict, revision: dict) -> None:
         self._json(
             "/v1/rows/patch",

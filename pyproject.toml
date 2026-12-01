@@ -8,6 +8,7 @@ dependencies = [
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
     "structlog>=25.1",
+    "tzfpy>=2,<3",
 ]
 
 [project.scripts]

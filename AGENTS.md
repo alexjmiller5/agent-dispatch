@@ -20,6 +20,10 @@ agent choice, install and service setup.
   agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the
   `Started` / `Failed` patch.
+- `src/agent_dispatch/schedule.py` - paginated live location reads, newest-event
+  selection and offline IANA zone lookup. Share a complete snapshot for up to
+  30 seconds; force a complete fresh scan before delivery. Cursors never survive
+  a scan; incomplete reads never replace a complete selection.
 - `src/agent_dispatch/main.py` - the watch loop and CLI (`watch`, `once`, `prompt`).
 - `nix/darwin.nix` - `services.agent-dispatch` (generic options only).
 
@@ -35,7 +39,10 @@ agent choice, install and service setup.
   long polls and a bounded 30-second reconciliation recheck held requests. `time_zone` and `day_start_minutes` select the
   task calendar; absent timezone uses the host local zone.
 - `handoffs.py` atomically retains blank/delivering/delivered phases in the
-  configured state directory. After startup, recheck eligibility and the row
+  configured state directory. Automatic receipts retain origin intent and
+  settlement in the same atomic write; legacy plain phases are explicit.
+  A stable per-task flock serializes watch/once delivery; never unlink lock files
+  while a process can hold them. After startup, recheck eligibility and the row
   revision immediately before prompting. Held blank agents are reused across
   restarts; acknowledged prompts never repeat. Receipt writes flush the file,
   rename, then flush the parent directory; namespace entries are flushed too.
@@ -43,6 +50,13 @@ agent choice, install and service setup.
   failures propagate and prevent new delivery. Restart tests are not power-loss
   proof. An uncertain prompt stays pending
   for operator reconciliation through Herdr and Soma, never an automatic resend.
+- Automatic due dispatch is opt-in (`due_tasks_enabled`) and requires an explicit
+  earliest date (`due_tasks_since`). Only blank-dispatch, dated AI To Do tasks
+  without session history qualify. Use 05:00 in the newest valid live fix
+  timezone regardless of fix age, preserving explicit instants and stored dates.
+  Failed reads/missing location hold automatic work; credential failures back off
+  an hour. Explicit requests retain their existing calendar. `due-preview` never
+  patches tasks or launches agents. All existing holds and receipts apply.
 - **Never launch twice.** The Herdr agent name is derived from the task id; an
   existing agent is adopted. `Failed` is terminal until someone sets `Requested`.
 - **Outcomes live on the row** (`dispatch`, a `notes` line), not only the log.
@@ -60,7 +74,8 @@ Consumer of the Soma hub through its supported API with its own enrolled
 profile credential (`agent-dispatch-v1`): `subscriptions:consume:<id>`,
 `tables:read:tasks` (the hub requires a whole-table read for a subscription
 consumer), column reads `id,updated_at,hub_at,dispatch,notes` and patches of
-`dispatch,notes` only. No files, no inserts, no other tables. The token lives
+`dispatch,notes` only. Automatic due dispatch additionally requires the consumer's
+exact `streams:read:<location-stream>` grant. No files, no inserts, no other tables. The token lives
 in the Mac's login Keychain; rotating or revoking it touches only this job.
 Herdr, quota-axi and the agents are the user's own installs on the same Mac.
 
