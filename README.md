@@ -82,14 +82,13 @@ snapshot: edits and clock changes are rechecked before actual delivery.
 The consumer needs **one additional exact grant**:
 `streams:read:<configured-location-stream>`. This permits only the stream's
 supported read APIs. Use the app's own enrolled credential, never an operator
-credential or another consumer's token. The reader performs a complete stream scan at least every 30 seconds while
-needed, and forces a fresh complete scan immediately before automatic delivery.
-Opaque page cursors are never reused across scans: a later append may sort
-behind an earlier page. HTTP 413 retries the same page at smaller limits down
-to one object. A partial/failed scan never replaces the last complete selection.
-The snapshot is shared across candidate evaluations. Very large streams can
-delay the first scan and delivery; monitor scan time before activation.
-Restart reconstructs the selection from the stream; no coordinates or credentials
+credential or another consumer's token. The reader drains indexed changes at
+least every 30 seconds while needed and catches up immediately before automatic
+delivery. It commits a checkpoint, selected timestamp/zone and future observations
+together after a complete successful read. HTTP 413 retries the same page at
+smaller limits down to one object. Failed reads retain the last complete state.
+The snapshot is shared across candidate evaluations. The first read reconstructs
+history once; restart resumes the saved checkpoint. No coordinates or credentials
 are cached on disk. A rejected credential backs off for one hour for automatic
 work, leaving the explicit request loop available.
 
