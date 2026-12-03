@@ -192,12 +192,13 @@ def test_incremental_partial_failure_never_saves_new_checkpoint(tmp_path):
     assert calls == [None, "c1", "p2", "c1"]
 
 
-def test_clock_rollback_replays_and_generation_reset_rebuilds(tmp_path):
+@pytest.mark.parametrize("reset_status", [400, 409])
+def test_clock_rollback_replays_and_generation_reset_rebuilds(tmp_path, reset_status):
     from datetime import timedelta
 
     pages = {
         None: {**page(fix(NOW.timestamp()), fix(100, lat=51.5, lon=-0.1)), "checkpoint": "c1"},
-        "c1": 409,
+        "c1": reset_status,
     }
     first, calls = calendar(pages)
     first.state_path = tmp_path / "location.json"

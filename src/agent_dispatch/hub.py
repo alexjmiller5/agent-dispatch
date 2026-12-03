@@ -97,7 +97,7 @@ class Hub:
             if response.status_code != 413 or params["limit"] == 1:
                 break
             params["limit"] = max(1, params["limit"] // 2)
-        if response.status_code == 409:
+        if response.status_code == 409 or (response.status_code == 400 and cursor is not None):
             raise StreamReset()
         if response.status_code >= 400:
             raise HubError(f"location stream read: {response.status_code}")
