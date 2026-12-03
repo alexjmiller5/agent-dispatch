@@ -208,7 +208,9 @@ def test_location_to_agent_end_to_end_uses_event_time_and_own_credential(tmp_pat
     def respond(request):
         if request.url.path == "/v1/streams/location/records":
             assert request.headers["authorization"] == f"Bearer {TOKEN}"
-            return httpx.Response(200, json=page(fix(200, lat=51.5, lon=-0.1), fix(100)))
+            return httpx.Response(
+                200, json={**page(fix(200, lat=51.5, lon=-0.1), fix(100)), "checkpoint": "c1"}
+            )
         return f(request)
 
     hub = Hub(URL, lambda: TOKEN, httpx.Client(transport=httpx.MockTransport(respond)))
@@ -378,3 +380,21 @@ def test_final_fresh_location_can_hold_a_task_that_cached_zone_would_launch(tmp_
     c.zone = zone
     d.reconcile()
     assert "agent prompt" not in h.verbs() and not f.patches
+
+
+def test_preview_uses_one_verified_time_and_location_snapshot(tmp_path):
+    d, f, h, clock, _ = setup(tmp_path)
+    from zoneinfo import ZoneInfo
+
+    calls = []
+
+    class Calendar:
+        def zone(self, now, *, fresh=False):
+            calls.append((now, fresh))
+            if len(calls) > 1:
+                raise HubError("index unavailable")
+            return ZoneInfo("UTC")
+
+    d.calendar = Calendar()
+    assert [row["id"] for row in d.due_candidates()] == [TASK]
+    assert len(calls) == 1

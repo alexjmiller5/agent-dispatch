@@ -243,3 +243,20 @@ On a phone connected over SSH/Mosh, `herdr-core` opens the native terminal picke
 `herdr-core attach <terminal-id>` attaches directly. Ctrl+\ detaches without
 ending the agent. Phone and desktop attach to the same terminal, not copied
 conversations. Native credentials/enrollment remain in the installed agents.
+
+### Location checkpoints
+
+Automatic due dispatch requires the hub's indexed stream reader. The owner advances
+one metadata-only bootstrap page with `soma stream index <stream>` until `complete`
+is true; `--reconcile` repeats inventory without invalidating checkpoints. The
+existing records endpoint and exact stream read grant are used. An unready index
+holds automatic work immediately. Dispatch retains a private `location.json` in
+its configured state directory, containing a checkpoint, selected timestamp/zone
+and pending future observations, with no coordinates or credentials. All pages
+must complete before the cache is replaced; daemon and previews serialize access.
+A server checkpoint reset or damaged cache rebuilds safely. A future phone timestamp
+is retained and becomes eligible when the evaluation clock reaches it. Equal event
+times use entry ID and array offset as deterministic ties. More than 10,000 distinct
+future timestamps or 8 MB of state holds work with a capacity error instead of
+silently dropping observations. A backward clock change only requires replay if
+it makes the selected location future. Preview never activates automatic dispatch.

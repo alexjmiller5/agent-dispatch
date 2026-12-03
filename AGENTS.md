@@ -20,10 +20,13 @@ agent choice, install and service setup.
   agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the
   `Started` / `Failed` patch.
-- `src/agent_dispatch/schedule.py` - paginated live location reads, newest-event
-  selection and offline IANA zone lookup. Share a complete snapshot for up to
-  30 seconds; force a complete fresh scan before delivery. Cursors never survive
-  a scan; incomplete reads never replace a complete selection.
+- `src/agent_dispatch/schedule.py` - incremental indexed stream reads, newest-event
+  selection and offline IANA zone lookup. A serialized atomic cache binds its
+  checkpoint, selection and future observations to hub/stream. Share snapshots
+  for 30 seconds; catch up before delivery. Incomplete reads never advance state.
+  Generation changes, damaged cache and a selected fix made future by clock
+  rollback rebuild from the archive. At most 10,000 distinct future timestamps
+  and 8 MB of cache are retained; exceeding capacity holds automatic work.
 - `src/agent_dispatch/main.py` - the watch loop and CLI (`watch`, `once`, `prompt`).
 - `nix/darwin.nix` - `services.agent-dispatch` (generic options only).
 

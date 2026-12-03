@@ -114,7 +114,9 @@ class Dispatcher:
         self.hub, self.settings, self.herdr, self.quota = hub, settings, herdr, quota
         self.handoffs = Handoffs(settings.state_dir)
         self.clock = clock or (lambda: datetime.now(UTC))
-        self.calendar = calendar or LocationCalendar(hub, settings.location_stream)
+        self.calendar = calendar or LocationCalendar(
+            hub, settings.location_stream, settings.state_dir / "location.json"
+        )
         self.location_retry_at = None
 
     # --- entry points ---------------------------------------------------------
@@ -138,13 +140,15 @@ class Dispatcher:
     def due_candidates(self) -> list[dict]:
         if not self.settings.due_tasks_enabled:
             return []
-        if self.calendar.zone(self.clock(), fresh=True) is None:
+        now = self.clock()
+        zone = self.calendar.zone(now, fresh=True)
+        if zone is None:
             raise HubError("location unavailable for due preview")
         return [
             row
             for row in self.hub.rows(TABLE, COLUMNS, {"lane": "AI"})
             if self.automatic(row)
-            and self.eligible(row)
+            and self.eligible(row, now=now, zone=zone)
             and self.handoffs.read(row["id"]) not in ("delivering", "delivered")
         ]
 
@@ -237,7 +241,7 @@ class Dispatcher:
         log.info("dispatched", task=task, agent=name, kind=spec.kind, model=spec.model, why=why)
         self.mark(task, {"dispatch": "Started"}, automatic=automatic)
 
-    def eligible(self, row: dict) -> bool:
+    def eligible(self, row: dict, *, now=None, zone=None) -> bool:
         """Requested means pending intent, never permission to bypass a hold."""
         if row.get("deleted_at") or not self.intent(row):
             return False
@@ -252,8 +256,8 @@ class Dispatcher:
             re.IGNORECASE | re.MULTILINE,
         ):
             return False
-        now = self.clock()
-        if self.automatic(row) and not self.due_ready(row, now):
+        now = now or self.clock()
+        if self.automatic(row) and not self.due_ready(row, now, zone=zone):
             return False
         local = (
             now.astimezone(ZoneInfo(self.settings.time_zone))
@@ -294,7 +298,7 @@ class Dispatcher:
                 return False
         return True
 
-    def due_ready(self, row: dict, now: datetime) -> bool:
+    def due_ready(self, row: dict, now: datetime, *, zone=None) -> bool:
         if (
             row.get("lane") != "AI"
             or row.get("status") != "To Do"
@@ -307,10 +311,10 @@ class Dispatcher:
         due = row.get("due_date")
         if not isinstance(due, str) or not due:
             return False
-        if self.location_retry_at is not None and now < self.location_retry_at:
+        if zone is None and self.location_retry_at is not None and now < self.location_retry_at:
             return False
         try:
-            zone = self.calendar.zone(now)
+            zone = zone or self.calendar.zone(now)
             if zone is None:
                 return False
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):

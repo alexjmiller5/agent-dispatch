@@ -154,3 +154,90 @@ def test_oversized_pages_retry_same_cursor_at_smaller_limit():
 def test_huge_json_integer_does_not_poison_valid_fix_selection():
     c, _ = calendar({None: page(fix(10**320), fix(100))})
     assert str(c.zone(NOW)) == "America/New_York"
+
+
+def test_incremental_checkpoint_survives_restart_and_promotes_future_fix(tmp_path):
+    from datetime import timedelta
+    from agent_dispatch.schedule import LocationCalendar
+
+    future = fix(NOW.timestamp() + 1, lat=51.5, lon=-0.1)
+    pages = {
+        None: {**page(fix(100), future), "checkpoint": "c1"},
+        "c1": {**page(), "checkpoint": "c1"},
+    }
+    first, calls = calendar(pages)
+    first.state_path = tmp_path / "location.json"
+    assert str(first.zone(NOW)) == "America/New_York"
+    second = LocationCalendar(first.hub, "location", first.state_path)
+    assert str(second.zone(NOW + timedelta(seconds=2))) == "Europe/London"
+    assert calls == [None, "c1"]
+    assert '"lat"' not in first.state_path.read_text()
+
+
+def test_incremental_partial_failure_never_saves_new_checkpoint(tmp_path):
+    pages = {
+        None: {**page(fix(100)), "checkpoint": "c1"},
+        "c1": {**page(fix(200), next_cursor="p2"), "checkpoint": None},
+        "p2": 503,
+    }
+    first, calls = calendar(pages)
+    first.state_path = tmp_path / "location.json"
+    first.zone(NOW)
+    original = first.state_path.read_bytes()
+    with pytest.raises(HubError):
+        first.zone(NOW, fresh=True)
+    assert first.state_path.read_bytes() == original
+    pages["c1"] = {**page(fix(300)), "checkpoint": "c2"}
+    first.zone(NOW, fresh=True)
+    assert calls == [None, "c1", "p2", "c1"]
+
+
+def test_clock_rollback_replays_and_generation_reset_rebuilds(tmp_path):
+    from datetime import timedelta
+
+    pages = {
+        None: {**page(fix(NOW.timestamp()), fix(100, lat=51.5, lon=-0.1)), "checkpoint": "c1"},
+        "c1": 409,
+    }
+    first, calls = calendar(pages)
+    first.state_path = tmp_path / "location.json"
+    assert str(first.zone(NOW)) == "America/New_York"
+    assert str(first.zone(NOW - timedelta(seconds=1), fresh=True)) == "Europe/London"
+    assert calls == [None, None]
+    assert str(first.zone(NOW, fresh=True)) == "America/New_York"
+    assert calls[-2:] == ["c1", None]
+
+
+def test_persistent_calendar_requires_checkpoint_before_attesting(tmp_path):
+    first, _ = calendar({None: page(fix(100))})
+    first.state_path = tmp_path / "location.json"
+    with pytest.raises(HubError, match="checkpoint"):
+        first.zone(NOW)
+    assert not first.state_path.exists()
+
+
+def test_corrupt_cache_replays_and_failed_replay_keeps_original_bytes(tmp_path):
+    c, calls = calendar({None: 503})
+    c.state_path = tmp_path / "location.json"
+    c.state_path.write_text("{broken")
+    with pytest.raises(HubError):
+        c.zone(NOW)
+    assert calls == [None]
+    assert c.state_path.read_text() == "{broken"
+
+
+def test_mature_pending_is_promoted_before_capacity_check(tmp_path):
+    from datetime import timedelta
+
+    pages = {
+        None: {
+            **page([fix(NOW.timestamp() + 1 + i / 10000) for i in range(10000)]),
+            "checkpoint": "c1",
+        },
+        "c1": {**page(fix(NOW.timestamp() + 3)), "checkpoint": "c2"},
+    }
+    c, _ = calendar(pages)
+    c.state_path = tmp_path / "location.json"
+    assert c.zone(NOW) is None
+    assert str(c.zone(NOW + timedelta(seconds=2), fresh=True)) == "America/New_York"
+    assert len(json.loads(c.state_path.read_text())["pending"]) == 1
