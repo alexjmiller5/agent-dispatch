@@ -62,9 +62,13 @@ agent choice, install and service setup.
   patches tasks or launches agents. All existing holds and receipts apply.
 - **Never launch twice.** The Herdr agent name is derived from the task id; an
   existing agent is adopted. `Failed` is terminal until someone sets `Requested`.
+  `retry-failed --apply` does that in bulk only for eligible failed explicit
+  dispatches with a blank receipt and no existing session.
 - **Outcomes live on the row** (`dispatch`, a `notes` line), not only the log.
   Configured failure notifications run after a successful Failed patch and
   contain the task ID only. Notification errors leave the task state intact.
+  The optional healthcheck reports only the count of open Failed dispatches.
+  Configure a separate check with a credential scoped to just that check.
 - The app names no secret store and no machine path; the consumer's config
   supplies hub URL, subscription id, credential command, Herdr workspace.
 - The default prompt preserves assigned task lanes while waiting for user action;

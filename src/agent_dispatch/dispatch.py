@@ -11,8 +11,10 @@ import re
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+import httpx
 import structlog
 
 from .config import AgentSpec, Settings
@@ -136,6 +138,73 @@ class Dispatcher:
                     and row.get("agent_sessions") in (None, "")
                 ):
                     self.handle(row)
+
+    def report_health(self) -> None:
+        command = self.settings.healthcheck_url_command
+        if not command:
+            return
+        columns = ["id", "status", "lane", "deleted_at", "notes"]
+        rows = self.hub.rows(TABLE, columns, {"dispatch": "Failed"})
+        rows.extend(
+            row
+            for row in self.hub.rows(TABLE, columns, {"dispatch": "Requested"})
+            if re.search(
+                r"^Agent Dispatch \d{4}-\d{2}-\d{2} .* UTC:", row["notes"] or "", re.MULTILINE
+            )
+        )
+        failures = sum(
+            not row["deleted_at"]
+            and row["status"] in ("To Do", "In Progress")
+            and row["lane"] != "Me"
+            for row in rows
+        )
+        try:
+            url = (
+                subprocess.check_output(command, text=True, timeout=8, stderr=subprocess.DEVNULL)
+                .strip()
+                .rstrip("/")
+            )
+            parts = urlsplit(url)
+            if parts.scheme != "https" or not parts.hostname or parts.query or parts.fragment:
+                raise ValueError("Healthcheck requires a base HTTPS ping URL")
+            if failures:
+                url += "/fail"
+            message = (
+                f"Open dispatch failures: {failures}." if failures else "No open dispatch failures."
+            )
+            httpx.post(url, content=message, timeout=8).raise_for_status()
+        except (OSError, ValueError, subprocess.SubprocessError, httpx.HTTPError) as error:
+            # The exception text can contain the credential-bearing URL.
+            log.error("dispatch healthcheck unavailable", error=type(error).__name__)
+
+    def retry_failed(self, *, apply: bool) -> list[dict]:
+        """Opt in to retrying failed explicit dispatches whose prompts were never sent."""
+        results = []
+        for failed in self.hub.rows(TABLE, COLUMNS, {"dispatch": "Failed"}):
+            task = failed["id"]
+            with self.handoffs.lock(task) as acquired:
+                if not acquired:
+                    continue
+                row = self.read(task)
+                if not row or row["dispatch"] != "Failed" or row["agent_sessions"]:
+                    continue
+                receipt = self.handoffs.record(task)
+                if not receipt or receipt["phase"] != "blank" or receipt["automatic"]:
+                    continue
+                if not self.eligible({**row, "dispatch": "Requested"}):
+                    continue
+                if apply:
+                    try:
+                        self.hub.patch(
+                            TABLE,
+                            task,
+                            {"dispatch": "Requested"},
+                            {"updated_at": row["updated_at"], "hub_at": row["hub_at"]},
+                        )
+                    except RevisionConflict:
+                        continue
+                results.append({"id": task, "title": row["title"]})
+        return results
 
     def due_candidates(self) -> list[dict]:
         if not self.settings.due_tasks_enabled:

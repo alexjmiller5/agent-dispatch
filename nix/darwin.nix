@@ -37,6 +37,9 @@ let
   // lib.optionalAttrs (cfg.failureNotificationCommand != [ ]) {
     AGENT_DISPATCH_FAILURE_NOTIFICATION_COMMAND = builtins.toJSON cfg.failureNotificationCommand;
   }
+  // lib.optionalAttrs (cfg.healthcheckUrlCommand != [ ]) {
+    AGENT_DISPATCH_HEALTHCHECK_URL_COMMAND = builtins.toJSON cfg.healthcheckUrlCommand;
+  }
   // optional "AGENT_DISPATCH_DUE_TASKS_SINCE" cfg.dueTasks.since
   // optional "AGENT_DISPATCH_TIME_ZONE" cfg.timeZone
   // optional "AGENT_DISPATCH_HERDR_WORKSPACE" cfg.herdrWorkspace
@@ -118,6 +121,12 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Optional notification command reading a task reference from stdin after a confirmed dispatch failure.";
+    };
+
+    healthcheckUrlCommand = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Optional command printing this service's Healthchecks-compatible base ping URL.";
     };
 
     runtime = lib.mkOption {

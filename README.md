@@ -210,6 +210,19 @@ apply; Apple describes forced flushes as best effort. See Apple's
 [fsync manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
 and [storage guidance](https://developer.apple.com/documentation/xcode/reducing-disk-writes).
 
+## Retry failed dispatches
+
+Run `agent-dispatch retry-failed` on the dispatch host to preview the failed
+explicit dispatches that can safely be handed back to the queue. Run
+`agent-dispatch retry-failed --apply` to set those rows back to Requested; the
+watch service performs the next attempt on the same task IDs.
+
+The command requires a blank handoff receipt and a still-eligible row without
+an existing session. An uncertain or delivered receipt, a missing receipt,
+an automatic due-task failure, a hold, or a concurrent edit keeps the row out
+of that run. The dispatcher still records Started only after the agent accepts
+the prompt. A failed row remains in Soma with its failure details.
+
 ## Failure notifications
 
 Configure `AGENT_DISPATCH_FAILURE_NOTIFICATION_COMMAND` as a JSON argv array
@@ -218,6 +231,16 @@ task transitions to Failed. The command reads a short message with the Soma
 task ID from stdin. Capture text, task titles and error details stay in Soma.
 A command that reports an error or exceeds 45 seconds is logged. The Failed
 task remains available for review and retry.
+
+For grouped incident emails and missed-heartbeat alerts, configure
+`AGENT_DISPATCH_HEALTHCHECK_URL_COMMAND` (Nix:
+`services.agent-dispatch.healthcheckUrlCommand`). The command returns a
+dedicated Healthchecks-compatible HTTPS ping URL. The watch loop reports
+health about once a minute after it reconciles the queue. Open failed
+dispatches and retries awaiting agent acknowledgement send a failure ping
+with a count. A healthy pass sends a success
+ping. Alert delivery and grouping are managed by the monitor. Configure its
+timeout to allow for the time a surge of requests can spend starting agents.
 
 ## Native desktop sessions
 

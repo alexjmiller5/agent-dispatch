@@ -280,6 +280,88 @@ def test_dispatch_failure_notifies_once_after_recording_it(tmp_path, monkeypatch
     ]
 
 
+def test_healthcheck_reports_one_failure_incident_without_capture_details(tmp_path, monkeypatch):
+    fake = FakeHub()
+    fake.request(TASK, title="private capture text")
+    fake.edit(TASK, dispatch="Failed", notes="private failure details")
+    fake.request(OTHER)
+    fake.edit(OTHER, dispatch="Failed", status="Completed")
+    requests = []
+
+    def credential(argv, **kwargs):
+        assert argv == ["read-healthcheck-url"]
+        return "https://monitor.example/check-capability\n"
+
+    def post(url, **kwargs):
+        requests.append((url, kwargs["content"]))
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("agent_dispatch.dispatch.subprocess.check_output", credential)
+    monkeypatch.setattr(httpx, "post", post)
+    d = Dispatcher(
+        hub_for(fake),
+        settings(tmp_path, healthcheck_url_command=["read-healthcheck-url"]),
+        FakeHerdr(),
+        Quota(),
+    )
+    d.report_health()
+    fake.edit(
+        TASK, dispatch="Requested", notes="Agent Dispatch 2026-12-08 03:00 UTC: startup failed"
+    )
+    d.report_health()
+    fake.edit(TASK, dispatch="Started")
+    d.report_health()
+
+    assert requests == [
+        ("https://monitor.example/check-capability/fail", "Open dispatch failures: 1."),
+        ("https://monitor.example/check-capability/fail", "Open dispatch failures: 1."),
+        ("https://monitor.example/check-capability", "No open dispatch failures."),
+    ]
+
+
+def test_retry_failed_requeues_confirmed_unsent_only(tmp_path):
+    fake = FakeHub()
+    excluded = {
+        "uncertain": ("delivering", {}),
+        "delivered": ("delivered", {}),
+        "unknown": (None, {}),
+        "session": ("blank", {"agent_sessions": "existing session"}),
+        "canceled": ("blank", {"status": "Canceled"}),
+        "held": ("blank", {"notes": "On hold"}),
+        "human": ("blank", {"lane": "Me"}),
+    }
+    fake.request(TASK)
+    fake.edit(TASK, dispatch="Failed")
+    d, herdr, _ = dispatcher(tmp_path, fake)
+    d.handoffs.write(TASK, "blank")
+    for row_id, (phase, fields) in excluded.items():
+        fake.request(row_id, **fields)
+        fake.edit(row_id, dispatch="Failed")
+        if phase:
+            d.handoffs.write(row_id, phase)
+
+    assert d.retry_failed(apply=False) == [{"id": TASK, "title": "a task"}]
+    assert fake.rows[TASK]["dispatch"] == "Failed"
+    assert d.retry_failed(apply=True) == [{"id": TASK, "title": "a task"}]
+    assert fake.rows[TASK]["dispatch"] == "Requested"
+    assert all(fake.rows[row_id]["dispatch"] == "Failed" for row_id in excluded)
+    assert d.retry_failed(apply=True) == []
+    assert not herdr.calls
+
+
+def test_retry_failed_leaves_concurrent_changes_alone(tmp_path):
+    fake = FakeHub()
+    fake.request(TASK)
+    fake.edit(TASK, dispatch="Failed")
+    fake.conflicts = 1
+    d, herdr, _ = dispatcher(tmp_path, fake)
+    d.handoffs.write(TASK, "blank")
+
+    assert d.retry_failed(apply=True) == []
+    assert fake.rows[TASK]["dispatch"] == "Failed"
+    assert not herdr.calls
+
+
 def test_stalled_prompt_gets_an_enter_never_a_resend(tmp_path):
     fake = FakeHub()
     fake.request(TASK)

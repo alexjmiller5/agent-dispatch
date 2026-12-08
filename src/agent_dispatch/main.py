@@ -3,6 +3,7 @@
 agent-dispatch watch    reconcile, then long-poll the subscription forever
 agent-dispatch once     one reconciliation pass over Requested tasks, no polling
 agent-dispatch due-preview  list eligible automatic tasks without launching or patching
+agent-dispatch retry-failed [--apply]  preview or requeue failed handoffs that never sent a prompt
 agent-dispatch prompt   print the prompt template in effect (copy it to edit)
 """
 
@@ -25,6 +26,7 @@ def watch(
     hub: Hub, settings: Settings, dispatcher: Dispatcher, *, sleep=time.sleep, iterations=None
 ):
     dirty, backoff, next_reconcile = True, 1.0, 0.0
+    next_healthcheck = 0.0
     while iterations is None or iterations > 0:
         iterations = None if iterations is None else iterations - 1
         try:
@@ -32,6 +34,9 @@ def watch(
                 dispatcher.reconcile()
                 next_reconcile = time.monotonic() + 30
                 dirty = False
+                if time.monotonic() >= next_healthcheck:
+                    dispatcher.report_health()
+                    next_healthcheck = time.monotonic() + 60
             batch = hub.poll(settings.subscription_id, settings.hold_seconds)
             if batch["events"]:
                 # Events are wake-ups; the rows decide. ACK only after the pass.
@@ -67,9 +72,12 @@ def cli(argv: list[str] | None = None) -> int:
 def _cli(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     command = args[0] if args else "--help"
-    if command not in ("watch", "once", "prompt", "due-preview"):
+    if command not in ("watch", "once", "prompt", "due-preview", "retry-failed"):
         print(__doc__.strip(), file=sys.stderr)
         return 0 if command in ("-h", "--help") else 2
+    if command == "retry-failed" and args[1:] not in ([], ["--apply"]):
+        print("Usage: agent-dispatch retry-failed [--apply]", file=sys.stderr)
+        return 0 if args[1:] in (["-h"], ["--help"]) else 2
     structlog.configure(
         logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
         processors=[
@@ -100,6 +108,14 @@ def _cli(argv: list[str] | None = None) -> int:
             print(f"due preview unavailable: {error}", file=sys.stderr)
             return 1
         print(json.dumps([{k: row[k] for k in ("id", "title", "due_date")} for row in candidates]))
+    elif command == "retry-failed":
+        apply = args[1:] == ["--apply"]
+        try:
+            tasks = dispatcher.retry_failed(apply=apply)
+        except (HubError, CredentialError) as error:
+            print(f"retry failed: {error}", file=sys.stderr)
+            return 1
+        print(json.dumps({"mode": "requeued" if apply else "preview", "tasks": tasks}))
     elif command == "once":
         dispatcher.reconcile()
     else:
