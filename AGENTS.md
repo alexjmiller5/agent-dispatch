@@ -63,6 +63,8 @@ agent choice, install and service setup.
 - **Never launch twice.** The Herdr agent name is derived from the task id; an
   existing agent is adopted. `Failed` is terminal until someone sets `Requested`.
 - **Outcomes live on the row** (`dispatch`, a `notes` line), not only the log.
+  Configured failure notifications run after a successful Failed patch and
+  contain the task ID only. Notification errors leave the task state intact.
 - The app names no secret store and no machine path; the consumer's config
   supplies hub URL, subscription id, credential command, Herdr workspace.
 - The default prompt preserves assigned task lanes while waiting for user action;

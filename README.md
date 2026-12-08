@@ -210,6 +210,15 @@ apply; Apple describes forced flushes as best effort. See Apple's
 [fsync manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
 and [storage guidance](https://developer.apple.com/documentation/xcode/reducing-disk-writes).
 
+## Failure notifications
+
+Configure `AGENT_DISPATCH_FAILURE_NOTIFICATION_COMMAND` as a JSON argv array
+(Nix: `services.agent-dispatch.failureNotificationCommand`) to alert after a
+task transitions to Failed. The command reads a short message with the Soma
+task ID from stdin. Capture text, task titles and error details stay in Soma.
+A command that reports an error or exceeds 45 seconds is logged. The Failed
+task remains available for review and retry.
+
 ## Native desktop sessions
 
 Set `AGENT_DISPATCH_RUNTIME=core` (Nix: `services.agent-dispatch.runtime = "core"`)

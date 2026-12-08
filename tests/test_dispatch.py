@@ -251,6 +251,35 @@ def test_herdr_failure_closes_the_tab_and_fails_the_task(tmp_path):
     assert "timeout: agent never became idle" in fake.rows[TASK]["notes"]
 
 
+def test_dispatch_failure_notifies_once_after_recording_it(tmp_path, monkeypatch):
+    fake = FakeHub()
+    fake.request(TASK, title="codex private capture text")
+    herdr = FakeHerdr(fail={"agent wait": HerdrError("timeout", "private launch detail")})
+    calls = []
+
+    def notify(argv, **options):
+        assert fake.rows[TASK]["dispatch"] == "Failed"
+        calls.append((argv, options["input"]))
+        return type("Result", (), {"returncode": 0})()
+
+    monkeypatch.setattr("agent_dispatch.dispatch.subprocess.run", notify)
+    d = Dispatcher(
+        hub_for(fake),
+        settings(tmp_path, failure_notification_command=["notify", "--strict"]),
+        herdr,
+        Quota(),
+    )
+    d.reconcile()
+    d.reconcile()
+
+    assert calls == [
+        (
+            ["notify", "--strict"],
+            f"A capture could not start a session. Check Soma task {TASK} for the failure and retry options.\n",
+        )
+    ]
+
+
 def test_stalled_prompt_gets_an_enter_never_a_resend(tmp_path):
     fake = FakeHub()
     fake.request(TASK)

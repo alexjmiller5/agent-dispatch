@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     subscription_id: str
     token: SecretStr | None = None
     token_command: list[str] | None = None
+    failure_notification_command: list[str] = Field(default_factory=list)
     state_dir: Path = Field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state"))
     hold_seconds: int = Field(default=30, ge=0, le=30)
     due_tasks_enabled: bool = False

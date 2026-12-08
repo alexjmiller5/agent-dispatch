@@ -432,6 +432,24 @@ class Dispatcher:
             automatic=automatic,
         )
 
+    def notify_failure(self, task: str) -> None:
+        command = self.settings.failure_notification_command
+        if not command:
+            return
+        message = (
+            f"A capture could not start a session. Check Soma task {task} "
+            "for the failure and retry options.\n"
+        )
+        try:
+            result = subprocess.run(
+                command, input=message, text=True, capture_output=True, timeout=45, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            log.error("failure notification unavailable", task=task, error=type(error).__name__)
+            return
+        if result.returncode:
+            log.error("failure notification refused", task=task, exit_code=result.returncode)
+
     def mark(self, task: str, values: dict, note: str | None = None, *, automatic=False) -> None:
         """Revision-checked patch from a fresh read; a concurrent edit is re-read,
         and a row no longer Requested is left as the other writer set it."""
@@ -453,6 +471,8 @@ class Dispatcher:
                 self.hub.patch(
                     TABLE, task, patch, {"updated_at": row["updated_at"], "hub_at": row["hub_at"]}
                 )
+                if values.get("dispatch") == "Failed":
+                    self.notify_failure(task)
                 if automatic and values.get("dispatch") == "Started":
                     self.handoffs.write(task, "delivered", automatic=True, settled=True)
                 return

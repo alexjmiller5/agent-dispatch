@@ -34,6 +34,9 @@ let
   // lib.optionalAttrs (cfg.credentialCommand != [ ]) {
     AGENT_DISPATCH_TOKEN_COMMAND = builtins.toJSON cfg.credentialCommand;
   }
+  // lib.optionalAttrs (cfg.failureNotificationCommand != [ ]) {
+    AGENT_DISPATCH_FAILURE_NOTIFICATION_COMMAND = builtins.toJSON cfg.failureNotificationCommand;
+  }
   // optional "AGENT_DISPATCH_DUE_TASKS_SINCE" cfg.dueTasks.since
   // optional "AGENT_DISPATCH_TIME_ZONE" cfg.timeZone
   // optional "AGENT_DISPATCH_HERDR_WORKSPACE" cfg.herdrWorkspace
@@ -109,6 +112,12 @@ in
         (e.g. a login-Keychain lookup). Never put the token itself in Nix.
       '';
       example = [ "/usr/bin/security" "find-generic-password" "-s" "agent-dispatch" "-a" "hub" "-w" ];
+    };
+
+    failureNotificationCommand = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Optional notification command reading a task reference from stdin after a confirmed dispatch failure.";
     };
 
     runtime = lib.mkOption {
