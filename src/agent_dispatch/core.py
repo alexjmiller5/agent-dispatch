@@ -95,6 +95,8 @@ class Core:
             name=name,
             argv=argv,
             cwd=str(cwd),
+            # Match the service's executable lookup even when Core started outside its shell.
+            env={"PATH": os.environ.get("PATH", os.defpath)},
             no_parent=True,
             no_notify=True,
             labels={"herdr.space": workspace, "dispatch.task": task, "session.title": title[:24]},

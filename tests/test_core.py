@@ -49,11 +49,15 @@ def setup(tmp_path):
     return fake, core, d
 
 
-def test_native_dispatch_starts_once_and_preserves_prompt_receipt(tmp_path):
+def test_native_dispatch_starts_once_and_preserves_prompt_receipt(tmp_path, monkeypatch):
+    launch_path = "/opt/test-agents/bin:/usr/bin:/bin"
+    monkeypatch.setenv("PATH", launch_path)
+    monkeypatch.setenv("UNRELATED_CREDENTIAL", "do-not-forward")
     fake, core, d = setup(tmp_path)
     d.reconcile()
     run = next(p for m, p in core.calls if m == "terminal.run")
     assert run["argv"] == ["codex", "--no-daemon", "-c", "model_reasoning_effort=medium"]
+    assert run["env"] == {"PATH": launch_path}
     assert run["name"] == agent_name(TASK)
     assert run["cwd"] == str(tmp_path)
     assert run["no_parent"] and run["no_notify"]
