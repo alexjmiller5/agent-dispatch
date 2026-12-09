@@ -37,28 +37,35 @@ receipts clears this protection. Aged-out or unobservable evidence stays
 uncertain. The CLI uses an experimental app-server API verified against Codex
 0.167.0 and is separate from the Soma watch command and Herdr runtime selection.
 
-### Isolated dispatch pilot
+### Rex dispatch runtime
 
-A separate fixture consumer can run the normal `agent-dispatch once` or
-`watch` flow with these additional settings:
+Set `services.agent-dispatch.runtime = "rex"` to route new Codex and Claude
+workers into the configured existing Rex session. The service starts a
+dedicated Codex app-server on a private Unix socket. The default Herdr
+runtime remains available for other deployments. Select a full Rex session ID
+through `rex.session`, or an existing label that resolves to exactly one ID.
+
+For manual fixtures use a separate test hub and state directory:
 
 | Setting | Meaning |
 | --- | --- |
-| `AGENT_DISPATCH_RUNTIME=rex-codex` | Select the experimental Codex-only Rex backend |
+| `AGENT_DISPATCH_RUNTIME=rex` | Enable the Rex backend for Codex and Claude |
 | `AGENT_DISPATCH_REX_SOCKET` | Absolute local Rex socket path |
 | `AGENT_DISPATCH_REX_CODEX_SOCKET` | Absolute socket path for a dedicated Codex app-server |
-| `AGENT_DISPATCH_REX_SESSION` | Full Rex session ID, including the `session:` prefix |
+| `AGENT_DISPATCH_REX_SESSION` | Full Rex session ID or unique existing label |
 
-Use an isolated subscription, state directory, and dedicated app-server. Start
-the fixture app-server with `codex app-server --listen "unix://$CODEX_SOCKET"`.
-For a new eligible Codex request the consumer saves a launch receipt, opens a
-native thread, and creates a Rex pane attached to it. Only a matching native
-turn moves the row to Started. A lost Rex creation reply can be reconciled
-against a unique receipt-tagged pane in the same session. A missing or ambiguous
-match, an unknown native thread creation, or a replaced socket leaves the
-request held. Preserve receipts and verify the exact owner before any manual
-recovery. Non-Codex selections stay Requested. The Nix service retains its
-existing Herdr options while this runtime is under pilot.
+The consumer saves a launch receipt before worker creation. Codex uses its
+native input queue. Claude uses its native initial prompt with a fresh exact
+session ID and a private task-instructions file. Its normal interactive
+permission UI stays in the Rex pane. The consumer marks Started only after
+matching native acceptance. Claude stays pending if its native account is
+signed out; credentials are app-owned.
+
+A lost Rex reply can be reconciled against a unique receipt-tagged pane.
+A missing or ambiguous pane, unknown native thread creation, or a replaced
+socket holds the request. Keep receipts and verify exact ownership before
+any manual recovery. Historical and uncertain Herdr receipts are never
+automatically relaunched in Rex.
 
 ## Row contract (`tasks`)
 

@@ -43,6 +43,11 @@ let
   // optional "AGENT_DISPATCH_DUE_TASKS_SINCE" cfg.dueTasks.since
   // optional "AGENT_DISPATCH_TIME_ZONE" cfg.timeZone
   // optional "AGENT_DISPATCH_HERDR_WORKSPACE" cfg.herdrWorkspace
+  // lib.optionalAttrs (cfg.runtime == "rex") {
+    AGENT_DISPATCH_REX_SOCKET = cfg.rex.socket;
+    AGENT_DISPATCH_REX_CODEX_SOCKET = cfg.rex.codexSocket;
+    AGENT_DISPATCH_REX_SESSION = cfg.rex.session;
+  }
   // optional "AGENT_DISPATCH_DEFAULT_AGENT" cfg.defaultAgent
   // optional "AGENT_DISPATCH_FALLBACK_AGENT" cfg.fallbackAgent
   // lib.optionalAttrs (cfg.agents != null) {
@@ -130,9 +135,29 @@ in
     };
 
     runtime = lib.mkOption {
-      type = lib.types.enum [ "tui" "core" ];
+      type = lib.types.enum [ "tui" "core" "rex" ];
       default = "tui";
-      description = "Herdr runtime: legacy TUI or native desktop core.";
+      description = "Dispatcher runtime: legacy Herdr TUI, native Herdr core, or Rex.";
+    };
+
+    rex = {
+      socket = lib.mkOption {
+        type = lib.types.str;
+        default = "/Users/${cfg.user}/Library/Application Support/rex/server.sock";
+        description = "Local Rex Unix socket.";
+      };
+
+      codexSocket = lib.mkOption {
+        type = lib.types.str;
+        default = "${cfg.stateDir}/codex.sock";
+        description = "Owner-only Unix socket for the dedicated Codex app-server.";
+      };
+
+      session = lib.mkOption {
+        type = lib.types.str;
+        default = "Default";
+        description = "Full Rex session ID or an unambiguous existing session label.";
+      };
     };
 
     core = lib.mkOption {
@@ -261,6 +286,25 @@ in
       # user so no parent (~/.local/state) ends up owned by root.
       /usr/bin/sudo -u ${lib.escapeShellArg cfg.user} /bin/mkdir -p ${lib.escapeShellArg cfg.stateDir}
     '';
+
+    launchd.user.agents.agent-dispatch-codex.serviceConfig = lib.mkIf (cfg.runtime == "rex") {
+      Label = "${cfg.label}.codex";
+      ProgramArguments = [
+        (toString (pkgs.writeShellScript "agent-dispatch-codex" ''
+          set -eu
+          umask 077
+          mkdir -p ${lib.escapeShellArg (builtins.dirOf cfg.rex.codexSocket)}
+          exec codex app-server --listen ${lib.escapeShellArg "unix://${cfg.rex.codexSocket}"}
+        ''))
+      ];
+      EnvironmentVariables = {
+        inherit (environment) HOME PATH;
+      };
+      RunAtLoad = true;
+      KeepAlive = true;
+      ThrottleInterval = 10;
+      StandardErrorPath = "${cfg.stateDir}/codex-app-server.log";
+    };
 
     launchd.user.agents.agent-dispatch.serviceConfig = {
       Label = cfg.label;

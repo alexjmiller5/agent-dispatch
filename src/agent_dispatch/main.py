@@ -94,7 +94,7 @@ def _cli(argv: list[str] | None = None) -> int:
         return 0
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     hub = Hub(settings.hub_url, lambda: resolve_token(settings))
-    if settings.runtime == "rex-codex":
+    if settings.runtime in ("rex", "rex-codex"):
         if not all((settings.rex_socket, settings.rex_codex_socket, settings.rex_session)):
             print(
                 "Rex requires REX_SOCKET, REX_CODEX_SOCKET and REX_SESSION settings",
@@ -102,7 +102,11 @@ def _cli(argv: list[str] | None = None) -> int:
             )
             return 2
         backend = RexCodex(
-            settings.state_dir, settings.rex_codex_socket, settings.rex_socket, settings.rex_session
+            settings.state_dir,
+            settings.rex_codex_socket,
+            settings.rex_socket,
+            settings.rex_session,
+            claude_enabled=settings.runtime == "rex",
         )
     elif settings.runtime == "core":
         backend = Core(settings.core)

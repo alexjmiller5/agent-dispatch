@@ -158,3 +158,50 @@ def test_reconciles_a_created_rex_block_after_losing_creation_reply(tmp_path):
     assert len(labels) == 1
     assert native.started == 1 and len(native.queue) == 1
     assert fake.rows[TASK]["dispatch"] == "Requested"
+
+
+def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(tmp_path):
+    from unittest.mock import patch
+
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    runtime.claude_home = tmp_path / "claude"
+    runtime.claude_enabled = True
+    dispatcher.choose = lambda _: (AgentSpec(kind="claude"), "fixture")
+
+    with patch.object(runtime, "claude_authenticated", return_value=True):
+        dispatcher.handle(fake.rows[TASK])
+    assert fake.rows[TASK]["dispatch"] == "Requested"
+    worker = runtime.get(agent_name(TASK), TASK)
+    launch = next(call.args for call in runtime.run_rex.call_args_list if call.args[0] == "run")
+    assert launch[launch.index("--session-id") + 1] == worker["thread"]
+    assert "Codex test" not in launch[-1]
+    assert TASK in runtime.prompt_path(agent_name(TASK)).read_text()
+
+    folder = runtime.claude_home / "projects" / "fixture"
+    folder.mkdir(parents=True)
+    path = folder / f"{worker['thread']}.jsonl"
+    import json
+
+    path.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "sessionId": worker["thread"],
+                "message": {"content": "different prompt"},
+            }
+        )
+        + "\n"
+    )
+    dispatcher.handle(fake.rows[TASK])
+    assert fake.rows[TASK]["dispatch"] == "Requested"
+    path.write_text(
+        json.dumps(
+            {"type": "user", "sessionId": worker["thread"], "message": {"content": launch[-1]}}
+        )
+        + "\n"
+    )
+    dispatcher.handle(fake.rows[TASK])
+    assert fake.rows[TASK]["dispatch"] == "Started"
+    assert native.started == 0
+    assert len([call for call in runtime.run_rex.call_args_list if call.args[0] == "run"]) == 1
+    assert runtime.prompt_path(agent_name(TASK)).stat().st_mode & 0o777 == 0o600

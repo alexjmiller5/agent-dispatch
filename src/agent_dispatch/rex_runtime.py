@@ -1,4 +1,4 @@
-"""Provision opted-in Codex workers in Rex and wait for native acceptance."""
+"""Provision Rex workers and wait for native acceptance."""
 
 import hashlib
 import json
@@ -27,18 +27,48 @@ UNAVAILABLE = (
 
 
 class RexCodex:
-    def __init__(self, state_dir: Path, codex_socket: Path, rex_socket: Path, session: str):
+    def __init__(
+        self,
+        state_dir: Path,
+        codex_socket: Path,
+        rex_socket: Path,
+        session: str,
+        *,
+        claude_enabled=False,
+    ):
+        self.receipts = Handoffs(state_dir)
+        self.workers = state_dir / "rex-workers"
+        self.prompts = state_dir / "rex-prompts"
+        self.claude_enabled = claude_enabled
+        self.claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        self.codex_socket = codex_socket
+        self.rex_socket = rex_socket
+        if not session.startswith("session:"):
+            found = self.run_rex("ls", "--json")["sessions"]
+            matches = [record["session_id"] for record in found if record["label"] == session]
+            if len(matches) != 1:
+                raise ValueError("Rex session label must resolve to exactly one match")
+            (session,) = matches
         if not session.startswith("session:"):
             raise ValueError("Rex requires a full session ID")
         UUID(session.removeprefix("session:"))
-        self.receipts = Handoffs(state_dir)
-        self.workers = state_dir / "rex-workers"
-        self.codex_socket = codex_socket
-        self.rex_socket = rex_socket
         self.session = session
 
     def worker_path(self, name):
         return self.workers / hashlib.sha256(name.encode()).hexdigest()
+
+    def prompt_path(self, name):
+        return self.prompts / self.worker_path(name).name
+
+    def claude_authenticated(self, executable):
+        result = subprocess.run(
+            [executable, "auth", "status", "--json"],
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=15,
+        )
+        return result.returncode == 0 and json.loads(result.stdout).get("loggedIn") is True
 
     def identity(self):
         return (socket_identity(self.codex_socket), socket_identity(self.rex_socket))
@@ -87,6 +117,8 @@ class RexCodex:
             ):
                 raise HerdrError("not_ready", "Rex worker receipt needs reconciliation")
             if not worker.get("block"):
+                if worker.get("kind") == "claude" and not worker.get("launched"):
+                    return worker
                 if not worker.get("thread"):
                     raise HerdrError("not_ready", "Codex thread creation needs reconciliation")
                 blocks = self.run_rex("block", "ls", "-s", self.session, "--json")["blocks"]
@@ -99,13 +131,13 @@ class RexCodex:
             raise HerdrError("not_ready", "Cannot verify the Rex worker receipt") from None
 
     def start(self, name, spec, cwd, title, workspace, task):
-        if spec.kind != "codex":
-            raise HerdrError("not_ready", "The Rex runtime only handles Codex")
+        if spec.kind != "codex" and not self.claude_enabled:
+            raise HerdrError("not_ready", "The Rex pilot only handles Codex")
         if not cwd.is_absolute() or not cwd.is_dir():
             raise HerdrError("not_ready", "The launch directory is unavailable")
-        codex = shutil.which("codex")
-        if not codex:
-            raise HerdrError("not_ready", "Codex is unavailable")
+        executable = shutil.which(spec.kind)
+        if not executable:
+            raise HerdrError("not_ready", f"{spec.kind} is unavailable")
         try:
             path = self.worker_path(name)
             if path.exists():
@@ -117,6 +149,12 @@ class RexCodex:
                 "cwd": str(cwd),
                 "label": f"{title} [{uuid4().hex[:12]}]",
             }
+            if spec.kind == "claude":
+                worker.update(
+                    kind="claude", thread=str(uuid4()), executable=executable, args=spec.args()
+                )
+                durable_write(path, json.dumps(worker))
+                return None
             durable_write(path, json.dumps(worker))
             params = {"cwd": str(cwd)}
             if spec.model:
@@ -138,7 +176,7 @@ class RexCodex:
                 "--shell=none",
                 "--json",
                 "--",
-                codex,
+                executable,
                 "--remote",
                 f"unix://{self.codex_socket}",
                 "resume",
@@ -152,6 +190,15 @@ class RexCodex:
 
     def ready(self, name):
         worker = self.get(name)
+        if worker.get("kind") == "claude" and not worker.get("launched"):
+            if not Path(worker["cwd"]).is_dir():
+                raise HerdrError("not_ready", "The launch directory is unavailable")
+            try:
+                if self.claude_authenticated(worker["executable"]):
+                    return
+            except UNAVAILABLE:
+                pass
+            raise HerdrError("auth_pending", "Claude native sign-in is unavailable")
         try:
             result = self.run_rex(
                 "api",
@@ -175,6 +222,8 @@ class RexCodex:
     def prompt(self, name, text):
         self.ready(name)
         worker = self.get(name)
+        if worker.get("kind") == "claude":
+            return self.launch_claude(name, worker, text)
         try:
             status = submit(self.call_codex, self.receipts, worker["task"], worker["thread"], text)[
                 "status"
@@ -184,9 +233,70 @@ class RexCodex:
         if status != "accepted":
             raise HerdrError("delivery_pending", f"Codex delivery is {status}")
 
+    def launch_claude(self, name, worker, text):
+        if worker.get("launched"):
+            raise HerdrError("delivery_pending", "Claude launch already attempted")
+        try:
+            prompt_path = self.prompt_path(name)
+            durable_write(prompt_path, text)
+            bootstrap = f"Read the Agent Dispatch task instructions from this file and follow them: {prompt_path}"
+            worker.update(launched=True, bootstrap=bootstrap)
+            path = self.worker_path(name)
+            durable_write(path, json.dumps(worker))
+            created = self.run_rex(
+                "run",
+                "-s",
+                self.session,
+                "-c",
+                worker["cwd"],
+                "--label",
+                worker["label"],
+                "--focus=false",
+                "--shell=none",
+                "--json",
+                "--",
+                worker["executable"],
+                "--session-id",
+                worker["thread"],
+                *worker["args"],
+                "--",
+                bootstrap,
+            )
+            (block,) = created["block_ids"]
+            self.record_block(path, worker, block)
+        except UNAVAILABLE:
+            raise HerdrError("delivery_pending", "Claude launch needs reconciliation") from None
+        raise HerdrError("delivery_pending", "Waiting for Claude to accept its initial prompt")
+
+    def claude_accepted(self, worker):
+        if not worker.get("launched"):
+            return False
+        transcript_name = f"{UUID(worker['thread'])}.jsonl"
+        paths = list((self.claude_home / "projects").glob(f"*/{transcript_name}"))
+        if len(paths) != 1:
+            return False
+        with paths[0].open() as stream:
+            for line in stream:
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    return False
+                if item.get("type") != "user" or item.get("sessionId") != worker["thread"]:
+                    continue
+                content = item.get("message", {}).get("content")
+                if isinstance(content, list):
+                    content = "".join(
+                        part["text"] for part in content if part.get("type") == "text"
+                    )
+                if content == worker["bootstrap"]:
+                    return True
+        return False
+
     def delivery_accepted(self, name, task):
         try:
             worker = self.get(name, task)
+            if worker.get("kind") == "claude":
+                return self.claude_accepted(worker)
             return (
                 submit(self.call_codex, self.receipts, task, worker["thread"])["status"]
                 == "accepted"
