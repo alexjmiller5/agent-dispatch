@@ -53,6 +53,7 @@ For manual fixtures use a separate test hub and state directory:
 | `AGENT_DISPATCH_REX_SOCKET` | Absolute local Rex socket path |
 | `AGENT_DISPATCH_REX_CODEX_SOCKET` | Absolute socket path for a dedicated Codex app-server |
 | `AGENT_DISPATCH_REX_SESSION` | Full Rex session ID or unique existing label |
+| `AGENT_DISPATCH_REX_CREATE_SESSION` | Create the configured label on the first eligible dispatch if it is missing |
 
 The consumer saves a launch receipt before worker creation. Codex uses its
 native input queue. Claude uses its native initial prompt with a fresh exact
@@ -65,6 +66,9 @@ Codex shell tools execute in the app-server environment. The initial task
 prompt carries the exact Rex block ID for operations that require its pane.
 
 A lost Rex reply can be reconciled against a unique receipt-tagged pane.
+A lost session-creation reply is reconciled against the exact unique session label
+before launching a worker. Existing workers keep the original session recorded
+in their receipt when the configured destination changes.
 A missing or ambiguous pane, unknown native thread creation, or a replaced
 socket holds the request. Keep receipts and verify exact ownership before
 any manual recovery. Historical and uncertain Herdr receipts are never

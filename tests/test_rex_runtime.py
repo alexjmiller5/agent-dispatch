@@ -1,12 +1,14 @@
 import os
+import json
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import httpx
 
 from agent_dispatch.config import AgentSpec, Settings
 from agent_dispatch.dispatch import Dispatcher, agent_name
 from agent_dispatch.hub import Hub
+from agent_dispatch.herdr import HerdrError
 from agent_dispatch.rex_runtime import RexCodex
 from fakes import SUB, TOKEN, URL, FakeHub
 
@@ -97,6 +99,75 @@ def test_native_acceptance_is_required_to_mark_started(tmp_path):
     assert sum(call.args[0] == "run" for call in runtime.run_rex.call_args_list) == 1
     launch = next(call.args for call in runtime.run_rex.call_args_list if call.args[0] == "run")
     assert "--keep-open" in launch
+
+
+def test_missing_capture_session_is_created_lazily_after_an_uncertain_reply(tmp_path):
+    sessions = []
+    creation = Mock()
+
+    def rex(*args):
+        if args == ("ls", "--json"):
+            return {"sessions": sessions}
+        assert args[:3] == ("api", "call", "session.create")
+        request = json.loads(args[3])
+        assert request["label"] == "Captures" and request["idempotency_key"]
+        creation()
+        raise TimeoutError
+
+    with patch.object(RexCodex, "run_rex", side_effect=rex):
+        runtime = RexCodex(
+            tmp_path,
+            Path("/fixture/codex.sock"),
+            Path("/fixture/rex.sock"),
+            "Captures",
+            create_session=True,
+        )
+        runtime.identity = lambda: ("codex", "rex")
+        creation.assert_not_called()
+        for _ in range(2):
+            try:
+                runtime.resolve_session()
+            except HerdrError as error:
+                assert error.code == "not_ready"
+            else:
+                raise AssertionError("ambiguous session creation must stay pending")
+        creation.assert_called_once()
+        sessions.append({"label": "Captures", "session_id": SESSION})
+        assert runtime.resolve_session() == SESSION
+        creation.assert_called_once()
+
+
+def test_duplicate_capture_names_do_not_create_or_launch_anything(tmp_path):
+    with patch.object(RexCodex, "run_rex") as rex:
+        rex.return_value = {
+            "sessions": [
+                {"label": "Captures", "session_id": SESSION},
+                {"label": "Captures", "session_id": "session:00000000-0000-4000-8000-000000000099"},
+            ]
+        }
+        runtime = RexCodex(
+            tmp_path,
+            Path("/fixture/codex.sock"),
+            Path("/fixture/rex.sock"),
+            "Captures",
+            create_session=True,
+        )
+        runtime.identity = lambda: ("codex", "rex")
+        try:
+            runtime.resolve_session()
+        except HerdrError as error:
+            assert error.code == "not_ready"
+        else:
+            raise AssertionError("ambiguous label must stay pending")
+        rex.assert_called_once_with("ls", "--json")
+
+
+def test_new_capture_route_keeps_the_existing_worker_session(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    dispatcher.handle(fake.rows[TASK])
+    runtime.session = "Captures"
+    runtime.create_session = True
+    assert runtime.get(agent_name(TASK), TASK)["session"] == SESSION
 
 
 def test_reconciles_acceptance_after_worker_completes_task(tmp_path):

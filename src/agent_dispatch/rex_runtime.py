@@ -35,6 +35,7 @@ class RexCodex:
         session: str,
         *,
         claude_enabled=False,
+        create_session=False,
     ):
         self.receipts = Handoffs(state_dir)
         self.workers = state_dir / "rex-workers"
@@ -43,16 +44,59 @@ class RexCodex:
         self.claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
         self.codex_socket = codex_socket
         self.rex_socket = rex_socket
-        if not session.startswith("session:"):
-            found = self.run_rex("ls", "--json")["sessions"]
-            matches = [record["session_id"] for record in found if record["label"] == session]
+        self.create_session = create_session and not session.startswith("session:")
+        if self.create_session:
+            if not session.strip():
+                raise ValueError("Rex requires a session label")
+        elif not session.startswith("session:"):
+            matches = self.matching_sessions(session)
             if len(matches) != 1:
                 raise ValueError("Rex session label must resolve to exactly one match")
             (session,) = matches
+        if not self.create_session:
+            self.check_session_id(session)
+        self.session = session
+
+    @staticmethod
+    def check_session_id(session):
         if not session.startswith("session:"):
             raise ValueError("Rex requires a full session ID")
         UUID(session.removeprefix("session:"))
-        self.session = session
+
+    def matching_sessions(self, label):
+        sessions = self.run_rex("ls", "--json")["sessions"]
+        return [record["session_id"] for record in sessions if record["label"] == label]
+
+    def resolve_session(self):
+        if not self.create_session:
+            return self.session
+        try:
+            receipt = f"rex-session:{self.identity()[1]}:{self.session}"
+            with self.receipts.lock(receipt) as acquired:
+                if not acquired:
+                    raise HerdrError("not_ready", "Rex session admission is in progress")
+                matches = self.matching_sessions(self.session)
+                if not matches and self.receipts.read(receipt) != "delivering":
+                    self.receipts.write(receipt, "delivering")
+                    try:
+                        self.run_rex(
+                            "api",
+                            "call",
+                            "session.create",
+                            json.dumps({"label": self.session, "idempotency_key": str(uuid4())}),
+                        )
+                    except UNAVAILABLE:
+                        pass  # Rediscover by exact label. An uncertain create is never repeated.
+                    matches = self.matching_sessions(self.session)
+                if len(matches) != 1:
+                    raise HerdrError("not_ready", "Rex session creation needs reconciliation")
+                (session,) = matches
+                self.check_session_id(session)
+                if self.receipts.read(receipt) == "delivering":
+                    self.receipts.write(receipt, "delivered")
+                return session
+        except UNAVAILABLE:
+            raise HerdrError("not_ready", "Rex session is unavailable") from None
 
     def worker_path(self, name):
         return self.workers / hashlib.sha256(name.encode()).hexdigest()
@@ -110,18 +154,17 @@ class RexCodex:
         except UNAVAILABLE:
             raise HerdrError("not_ready", "Cannot read the Rex worker receipt") from None
         try:
-            if (
-                worker["session"] != self.session
-                or (task is not None and worker["task"] != task)
-                or tuple(worker["sockets"]) != self.identity()
-            ):
+            self.check_session_id(worker["session"])
+            if (task is not None and worker["task"] != task) or tuple(
+                worker["sockets"]
+            ) != self.identity():
                 raise HerdrError("not_ready", "Rex worker receipt needs reconciliation")
             if not worker.get("block"):
                 if worker.get("kind") == "claude" and not worker.get("launched"):
                     return worker
                 if not worker.get("thread"):
                     raise HerdrError("not_ready", "Codex thread creation needs reconciliation")
-                blocks = self.run_rex("block", "ls", "-s", self.session, "--json")["blocks"]
+                blocks = self.run_rex("block", "ls", "-s", worker["session"], "--json")["blocks"]
                 matches = [block for block in blocks if block.get("label") == worker["label"]]
                 if len(matches) != 1:
                     raise HerdrError("not_ready", "No unique match for the pending Rex launch")
@@ -130,7 +173,7 @@ class RexCodex:
         except UNAVAILABLE:
             raise HerdrError("not_ready", "Cannot verify the Rex worker receipt") from None
 
-    def start(self, name, spec, cwd, title, workspace, task):
+    def start(self, name, spec, cwd, title, workspace, task, *, session=None):
         if spec.kind != "codex" and not self.claude_enabled:
             raise HerdrError("not_ready", "The Rex pilot only handles Codex")
         if not cwd.is_absolute() or not cwd.is_dir():
@@ -144,7 +187,7 @@ class RexCodex:
                 raise HerdrError("not_ready", "Rex worker already has a launch receipt")
             worker = {
                 "task": task,
-                "session": self.session,
+                "session": session or self.resolve_session(),
                 "sockets": self.identity(),
                 "cwd": str(cwd),
                 "label": f"{title} [{uuid4().hex[:12]}]",
@@ -186,7 +229,7 @@ class RexCodex:
             created = self.run_rex(
                 "run",
                 "-s",
-                self.session,
+                worker["session"],
                 "-c",
                 str(cwd),
                 "--label",
@@ -224,7 +267,7 @@ class RexCodex:
                 "api",
                 "call",
                 "-s",
-                self.session,
+                worker["session"],
                 "com.superlogical.terminal.process",
                 json.dumps({"block_id": worker["block"]}),
             )
@@ -271,7 +314,7 @@ class RexCodex:
             created = self.run_rex(
                 "run",
                 "-s",
-                self.session,
+                worker["session"],
                 "-c",
                 worker["cwd"],
                 "--label",

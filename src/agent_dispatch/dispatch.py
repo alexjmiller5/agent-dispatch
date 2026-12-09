@@ -434,6 +434,10 @@ class Dispatcher:
         return None, f"no agent quota left ({seen}; minimum {floor:g}%)"
 
     def launch(self, name: str, spec: AgentSpec, row: dict) -> bool:
+        # Session admission can fail safely before there is a worker to reconcile.
+        destination = (
+            {"session": self.herdr.resolve_session()} if isinstance(self.herdr, RexCodex) else {}
+        )
         self.handoffs.write(row["id"], "blank", automatic=self.automatic(row))
         tab = self.herdr.start(
             name,
@@ -442,6 +446,7 @@ class Dispatcher:
             short_label(row["title"]),
             self.settings.herdr_workspace,
             row["id"],
+            **destination,
         )
         try:
             return self.deliver(name, row)

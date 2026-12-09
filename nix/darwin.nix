@@ -47,6 +47,7 @@ let
     AGENT_DISPATCH_REX_SOCKET = cfg.rex.socket;
     AGENT_DISPATCH_REX_CODEX_SOCKET = cfg.rex.codexSocket;
     AGENT_DISPATCH_REX_SESSION = cfg.rex.session;
+    AGENT_DISPATCH_REX_CREATE_SESSION = if cfg.rex.createSession then "true" else "false";
   }
   // optional "AGENT_DISPATCH_DEFAULT_AGENT" cfg.defaultAgent
   // optional "AGENT_DISPATCH_FALLBACK_AGENT" cfg.fallbackAgent
@@ -156,8 +157,10 @@ in
       session = lib.mkOption {
         type = lib.types.str;
         default = "Default";
-        description = "Full Rex session ID or an unambiguous existing session label.";
+        description = "Full Rex session ID or an unambiguous session label.";
       };
+
+      createSession = lib.mkEnableOption "creating the named Rex session on its first eligible dispatch";
     };
 
     core = lib.mkOption {

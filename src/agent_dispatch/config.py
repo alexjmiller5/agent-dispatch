@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     rex_socket: Path | None = None
     rex_codex_socket: Path | None = None
     rex_session: str | None = None
+    rex_create_session: bool = False
     core: str = "herdr-core"
     herdr: str = "herdr"
     herdr_session: str = "default"
