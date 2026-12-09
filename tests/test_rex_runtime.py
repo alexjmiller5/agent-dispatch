@@ -83,6 +83,8 @@ def test_native_acceptance_is_required_to_mark_started(tmp_path):
     assert fake.rows[TASK]["dispatch"] == "Started"
     assert native.started == 1 and native.queue == []
     assert sum(call.args[0] == "run" for call in runtime.run_rex.call_args_list) == 1
+    launch = next(call.args for call in runtime.run_rex.call_args_list if call.args[0] == "run")
+    assert "--keep-open" in launch
 
 
 def test_unknown_worker_creation_remains_held_across_retries(tmp_path):
