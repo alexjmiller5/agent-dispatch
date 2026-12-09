@@ -10,6 +10,33 @@ appended to its notes.
 The hub never connects to the Mac: the job holds an outbound long poll on a hub
 subscription (`durable-pull-v1`) over `tasks.dispatch`.
 
+## Experimental Codex delivery for Rex
+
+`agent-dispatch-rex-codex` targets an existing Codex thread on an explicitly
+selected local app-server Unix socket. Use a dedicated app-server and attach
+the Rex Codex TUI to that same server (`codex --remote unix://<socket> resume
+<uuid>`). The thread must already be loaded. Use a private state directory and
+a unique request ID for each intended delivery. Supply the prompt on stdin
+with `--submit`. Calling without `--submit` only checks the outcome.
+
+```sh
+agent-dispatch-rex-codex --socket "$CODEX_SOCKET" --thread "$THREAD_UUID" \
+  --request "$REQUEST_ID" --state-dir "$RECEIPT_DIR" --submit < prompt.txt
+agent-dispatch-rex-codex --socket "$CODEX_SOCKET" --thread "$THREAD_UUID" \
+  --request "$REQUEST_ID" --state-dir "$RECEIPT_DIR"
+```
+
+The receipt is flushed before a queue request can leave. Codex queues the prompt
+by exact native thread and starts it when its own state permits. The command
+reports `queued` while the correlated message is pending and `accepted` only
+when the corresponding native user message appears in an identified turn.
+`held` means the command refused to send. `uncertain` requires reconciliation.
+A rerun with the same request ID and state directory never resubmits input,
+even with `--submit`. Keep the same state directory across restarts: clearing
+receipts clears this protection. Aged-out or unobservable evidence stays
+uncertain. The CLI uses an experimental app-server API verified against Codex
+0.167.0 and is separate from the Soma watch command and Herdr runtime selection.
+
 ## Row contract (`tasks`)
 
 | Column | Writer | Meaning |

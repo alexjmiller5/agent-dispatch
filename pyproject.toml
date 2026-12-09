@@ -9,10 +9,12 @@ dependencies = [
     "pydantic-settings>=2.7",
     "structlog>=25.1",
     "tzfpy>=2,<3",
+    "websockets>=15,<17",
 ]
 
 [project.scripts]
 agent-dispatch = "agent_dispatch.main:cli"
+agent-dispatch-rex-codex = "agent_dispatch.rex_codex:cli"
 
 [build-system]
 requires = ["hatchling"]

@@ -16,6 +16,9 @@ agent choice, install and service setup.
   wait an hour, 429/5xx honor Retry-After or back off 1 to 60 s.
 - `src/agent_dispatch/herdr.py` - legacy TUI lifecycle adapter; errors carry Herdr's error code.
 - `src/agent_dispatch/core.py` - native desktop lifecycle via core JSON-RPC, explicit space labels, idle-only sends and exact task ownership.
+- `src/agent_dispatch/rex_codex.py` - opt-in Codex queue CLI for a Rex TUI attached
+  to a dedicated app-server, correlated native acceptance and fail-closed retry
+  receipts. Independent of production Soma routing and terminal input.
 - `src/agent_dispatch/dispatch.py` - one task: guards, adopt-by-agent-name,
   agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the
