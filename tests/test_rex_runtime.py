@@ -21,6 +21,7 @@ class Native:
         self.queue = []
         self.turns = []
         self.started = 0
+        self.checkpointed = False
         self.drop_add = False
 
     def rpc(self, method, params):
@@ -28,6 +29,11 @@ class Native:
             self.started += 1
             return {"thread": {"id": THREAD}}
         assert params["threadId"] == THREAD
+        if method == "thread/inject_items":
+            assert len(params["items"]) == 1
+            assert params["items"][0]["role"] == "developer"
+            self.checkpointed = True
+            return {}
         if method == "thread/read":
             return {"thread": {"id": THREAD, "status": {"type": "idle"}}}
         if method == "thread/queue/add":
@@ -51,13 +57,15 @@ def setup(tmp_path):
     runtime = RexCodex(tmp_path, Path("/fixture/codex.sock"), Path("/fixture/rex.sock"), SESSION)
     runtime.call_codex = native.rpc
     runtime.identity = lambda: ("codex", "rex")
-    runtime.run_rex = Mock(
-        side_effect=lambda *args: (
-            {"block_ids": [BLOCK]}
-            if args[0] == "run"
-            else {"foreground": {"name": "codex", "user_id": os.geteuid(), "cwd": str(tmp_path)}}
-        )
-    )
+
+    def mock_rex(*args):
+        if args[0] == "run":
+            if "--remote" in args:
+                assert native.checkpointed
+            return {"block_ids": [BLOCK]}
+        return {"foreground": {"name": "codex", "user_id": os.geteuid(), "cwd": str(tmp_path)}}
+
+    runtime.run_rex = Mock(side_effect=mock_rex)
     dispatcher = Dispatcher(hub, settings, runtime, lambda: {"codex": 100, "claude": 100})
     return fake, native, runtime, dispatcher
 

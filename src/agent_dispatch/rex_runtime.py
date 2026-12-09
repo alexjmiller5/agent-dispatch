@@ -164,6 +164,25 @@ class RexCodex:
             thread = self.call_codex("thread/start", params)["thread"]["id"]
             worker["thread"] = str(UUID(thread))
             durable_write(path, json.dumps(worker))
+            # An empty thread has no rollout yet, so the TUI cannot resume it.
+            self.call_codex(
+                "thread/inject_items",
+                {
+                    "threadId": thread,
+                    "items": [
+                        {
+                            "type": "message",
+                            "role": "developer",
+                            "content": [
+                                {
+                                    "type": "input_text",
+                                    "text": "Agent Dispatch opened this session for a new task.",
+                                }
+                            ],
+                        }
+                    ],
+                },
+            )
             created = self.run_rex(
                 "run",
                 "-s",
