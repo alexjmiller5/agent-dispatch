@@ -61,6 +61,9 @@ permission UI stays in the Rex pane. The consumer marks Started only after
 matching native acceptance. Claude stays pending if its native account is
 signed out; credentials are app-owned.
 
+Codex shell tools execute in the app-server environment. The initial task
+prompt carries the exact Rex block ID for operations that require its pane.
+
 A lost Rex reply can be reconciled against a unique receipt-tagged pane.
 A missing or ambiguous pane, unknown native thread creation, or a replaced
 socket holds the request. Keep receipts and verify exact ownership before

@@ -37,7 +37,11 @@ class Native:
         if method == "thread/read":
             return {"thread": {"id": THREAD, "status": {"type": "idle"}}}
         if method == "thread/queue/add":
-            item = {"clientUserMessageId": params["clientUserMessageId"], "id": "q1"}
+            item = {
+                "clientUserMessageId": params["clientUserMessageId"],
+                "id": "q1",
+                "input": params["input"],
+            }
             self.queue.append(item)
             if self.drop_add:
                 raise TimeoutError
@@ -93,6 +97,21 @@ def test_native_acceptance_is_required_to_mark_started(tmp_path):
     assert sum(call.args[0] == "run" for call in runtime.run_rex.call_args_list) == 1
     launch = next(call.args for call in runtime.run_rex.call_args_list if call.args[0] == "run")
     assert "--keep-open" in launch
+
+
+def test_reconciles_acceptance_after_worker_completes_task(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    dispatcher.handle(fake.rows[TASK])
+    queued = native.queue.pop()
+    assert BLOCK in queued["input"][0]["text"]
+    native.turns.append(
+        {"id": "t1", "items": [{"type": "userMessage", "clientId": queued["clientUserMessageId"]}]}
+    )
+    fake.rows[TASK]["status"] = "Completed"
+    dispatcher.handle(fake.rows[TASK])
+    assert fake.rows[TASK]["dispatch"] == "Started"
+    assert fake.rows[TASK]["status"] == "Completed"
+    assert native.started == 1 and native.queue == []
 
 
 def test_unknown_worker_creation_remains_held_across_retries(tmp_path):

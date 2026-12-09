@@ -260,6 +260,15 @@ class Dispatcher:
             if not automatic or receipt["automatic"]:
                 return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
             return
+        phase = receipt["phase"] if receipt else None
+        if phase == "delivering":
+            if isinstance(self.herdr, RexCodex) and self.herdr.delivery_accepted(
+                agent_name(task), task
+            ):
+                self.handoffs.write(task, "delivered")
+                return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
+            log.warning("uncertain prompt delivery; operator reconciliation required", task=task)
+            return
         if automatic:
             if row.get("lane") != "AI" or row.get("status") != "To Do":
                 return
@@ -269,17 +278,6 @@ class Dispatcher:
             return self.fail(task, f"task is {row['status']}", automatic=automatic)
         if not self.eligible(row):
             return
-        phase = self.handoffs.read(task)
-        if phase == "delivering":
-            if isinstance(self.herdr, RexCodex) and self.herdr.delivery_accepted(
-                agent_name(task), task
-            ):
-                self.handoffs.write(task, "delivered")
-                return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
-            log.warning("uncertain prompt delivery; operator reconciliation required", task=task)
-            return
-        if phase == "delivered":
-            return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
         name = agent_name(task)
         try:
             self.herdr.get(name, task)

@@ -244,6 +244,11 @@ class RexCodex:
         worker = self.get(name)
         if worker.get("kind") == "claude":
             return self.launch_claude(name, worker, text)
+        text = (
+            f"Your interactive Codex terminal is Rex block {worker['block']}. "
+            "Shell commands run from the Codex app-server and may lack REX_BLOCK.\n\n"
+            f"{text}"
+        )
         try:
             status = submit(self.call_codex, self.receipts, worker["task"], worker["thread"], text)[
                 "status"
