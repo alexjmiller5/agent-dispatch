@@ -1,6 +1,7 @@
 """Opt-in Codex dispatch for a Rex pane attached to a dedicated app-server."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 import stat
@@ -8,6 +9,9 @@ import sys
 import time
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import unix_connect
 
 from .handoffs import Handoffs
 
@@ -81,10 +85,32 @@ def app_server_rpc(connection):
     return rpc
 
 
-def cli(argv=None):
-    from websockets.exceptions import WebSocketException
-    from websockets.sync.client import unix_connect
+def socket_identity(path: Path) -> str:
+    endpoint = path.stat()
+    if not path.is_absolute() or not stat.S_ISSOCK(endpoint.st_mode):
+        raise ValueError("expected an absolute Unix socket")
+    if endpoint.st_uid != os.geteuid():
+        raise ValueError("socket must belong to the current user")
+    return f"{endpoint.st_dev}:{endpoint.st_ino}"
 
+
+@contextmanager
+def codex_rpc(socket: Path):
+    socket_identity(socket)
+    with unix_connect(str(socket), uri="ws://localhost/", open_timeout=10) as connection:
+        rpc = app_server_rpc(connection)
+        rpc(
+            "initialize",
+            {
+                "clientInfo": {"name": "agent-dispatch", "version": "0.1.0"},
+                "capabilities": {"experimentalApi": True},
+            },
+        )
+        connection.send('{"method":"initialized"}')
+        yield rpc
+
+
+def cli(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--socket", type=Path, required=True, help="dedicated Codex app-server socket"
@@ -96,25 +122,12 @@ def cli(argv=None):
     args = parser.parse_args(argv)
     try:
         thread = str(UUID(args.thread))
-        endpoint = args.socket.stat()
-        if not args.socket.is_absolute() or not stat.S_ISSOCK(endpoint.st_mode):
-            parser.error("--socket must be an absolute Unix socket path")
-        if endpoint.st_uid != os.geteuid():
-            parser.error("--socket must belong to the current user")
+        socket_identity(args.socket)
     except (OSError, ValueError):
         parser.error("invalid thread UUID or unavailable app-server socket")
     prompt = sys.stdin.read() if args.submit else None
     try:
-        with unix_connect(str(args.socket), uri="ws://localhost/", open_timeout=10) as connection:
-            rpc = app_server_rpc(connection)
-            rpc(
-                "initialize",
-                {
-                    "clientInfo": {"name": "agent-dispatch", "version": "0.1.0"},
-                    "capabilities": {"experimentalApi": True},
-                },
-            )
-            connection.send('{"method":"initialized"}')
+        with codex_rpc(args.socket) as rpc:
             result = submit(rpc, Handoffs(args.state_dir), args.request, thread, prompt)
     except (
         WebSocketException,

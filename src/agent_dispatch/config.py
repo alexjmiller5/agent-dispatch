@@ -73,7 +73,10 @@ class Settings(BaseSettings):
     time_zone: str | None = None  # absent: the host local calendar
     day_start_minutes: int = Field(default=0, ge=0, le=1439)
     # Herdr destination for agent tabs; cwd is where each agent session starts.
-    runtime: Literal["tui", "core"] = "tui"
+    runtime: Literal["tui", "core", "rex-codex"] = "tui"
+    rex_socket: Path | None = None
+    rex_codex_socket: Path | None = None
+    rex_session: str | None = None
     core: str = "herdr-core"
     herdr: str = "herdr"
     herdr_session: str = "default"

@@ -19,6 +19,10 @@ agent choice, install and service setup.
 - `src/agent_dispatch/rex_codex.py` - opt-in Codex queue CLI for a Rex TUI attached
   to a dedicated app-server, correlated native acceptance and fail-closed retry
   receipts. Independent of production Soma routing and terminal input.
+- `src/agent_dispatch/rex_runtime.py` - opt-in Codex worker provisioning against
+  a dedicated app-server and explicit Rex session. Retains launch receipts,
+  treats uncertain startup as held, and reconciles a lost Rex reply by a
+  unique receipt-tagged block. The fixture consumer may use this backend.
 - `src/agent_dispatch/dispatch.py` - one task: guards, adopt-by-agent-name,
   agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the

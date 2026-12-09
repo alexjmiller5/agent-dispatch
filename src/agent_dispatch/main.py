@@ -18,6 +18,7 @@ from .dispatch import DEFAULT_PROMPT, Dispatcher, quota_axi
 from .herdr import Herdr
 from .core import Core
 from .hub import Hub, HubError
+from .rex_runtime import RexCodex
 
 log = structlog.get_logger()
 
@@ -93,14 +94,21 @@ def _cli(argv: list[str] | None = None) -> int:
         return 0
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     hub = Hub(settings.hub_url, lambda: resolve_token(settings))
-    dispatcher = Dispatcher(
-        hub,
-        settings,
-        Core(settings.core)
-        if settings.runtime == "core"
-        else Herdr(settings.herdr, settings.herdr_session),
-        quota_axi(settings),
-    )
+    if settings.runtime == "rex-codex":
+        if not all((settings.rex_socket, settings.rex_codex_socket, settings.rex_session)):
+            print(
+                "Rex requires REX_SOCKET, REX_CODEX_SOCKET and REX_SESSION settings",
+                file=sys.stderr,
+            )
+            return 2
+        backend = RexCodex(
+            settings.state_dir, settings.rex_codex_socket, settings.rex_socket, settings.rex_session
+        )
+    elif settings.runtime == "core":
+        backend = Core(settings.core)
+    else:
+        backend = Herdr(settings.herdr, settings.herdr_session)
+    dispatcher = Dispatcher(hub, settings, backend, quota_axi(settings))
     if command == "due-preview":
         try:
             candidates = dispatcher.due_candidates()

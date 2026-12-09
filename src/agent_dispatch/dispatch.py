@@ -21,6 +21,7 @@ from .config import AgentSpec, Settings
 from .herdr import HerdrError
 from .handoffs import Handoffs
 from .hub import Hub, HubError, RevisionConflict
+from .rex_runtime import RexCodex
 from .schedule import LocationCalendar
 
 log = structlog.get_logger()
@@ -270,6 +271,11 @@ class Dispatcher:
             return
         phase = self.handoffs.read(task)
         if phase == "delivering":
+            if isinstance(self.herdr, RexCodex) and self.herdr.delivery_accepted(
+                agent_name(task), task
+            ):
+                self.handoffs.write(task, "delivered")
+                return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
             log.warning("uncertain prompt delivery; operator reconciliation required", task=task)
             return
         if phase == "delivered":
@@ -277,6 +283,8 @@ class Dispatcher:
         name = agent_name(task)
         try:
             self.herdr.get(name, task)
+            if phase is None and isinstance(self.herdr, RexCodex):
+                return
             if phase == "blank" and not self.deliver(name, row):
                 return
             log.info("adopting existing agent", task=task, agent=name)
@@ -285,6 +293,8 @@ class Dispatcher:
             if self.handoffs.read(task) == "delivering":
                 return
             if error.code in ("auth_pending", "not_ready"):
+                return
+            if error.code == "agent_not_found" and phase and isinstance(self.herdr, RexCodex):
                 return
             if error.code != "agent_not_found":
                 return self.fail(task, f"Herdr is unavailable: {error}", automatic=automatic)

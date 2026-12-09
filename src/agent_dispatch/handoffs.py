@@ -99,15 +99,19 @@ class Handoffs:
             if automatic
             else phase
         )
-        self.directory.mkdir(parents=True, exist_ok=True)
-        _sync_directory(self.directory.parent)
-        with tempfile.NamedTemporaryFile(mode="w", dir=self.directory, delete=False) as stream:
-            temporary = Path(stream.name)
-            try:
-                stream.write(text)
-                stream.flush()
-                _sync(stream.fileno())
-                os.replace(temporary, self.path(task))
-                _sync_directory(self.directory)
-            finally:
-                temporary.unlink(missing_ok=True)
+        durable_write(self.path(task), text)
+
+
+def durable_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _sync_directory(path.parent.parent)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(text)
+            stream.flush()
+            _sync(stream.fileno())
+            os.replace(temporary, path)
+            _sync_directory(path.parent)
+        finally:
+            temporary.unlink(missing_ok=True)

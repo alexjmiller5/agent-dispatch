@@ -37,6 +37,29 @@ receipts clears this protection. Aged-out or unobservable evidence stays
 uncertain. The CLI uses an experimental app-server API verified against Codex
 0.167.0 and is separate from the Soma watch command and Herdr runtime selection.
 
+### Isolated dispatch pilot
+
+A separate fixture consumer can run the normal `agent-dispatch once` or
+`watch` flow with these additional settings:
+
+| Setting | Meaning |
+| --- | --- |
+| `AGENT_DISPATCH_RUNTIME=rex-codex` | Select the experimental Codex-only Rex backend |
+| `AGENT_DISPATCH_REX_SOCKET` | Absolute local Rex socket path |
+| `AGENT_DISPATCH_REX_CODEX_SOCKET` | Absolute socket path for a dedicated Codex app-server |
+| `AGENT_DISPATCH_REX_SESSION` | Full Rex session ID, including the `session:` prefix |
+
+Use an isolated subscription, state directory, and dedicated app-server. Start
+the fixture app-server with `codex app-server --listen "unix://$CODEX_SOCKET"`.
+For a new eligible Codex request the consumer saves a launch receipt, opens a
+native thread, and creates a Rex pane attached to it. Only a matching native
+turn moves the row to Started. A lost Rex creation reply can be reconciled
+against a unique receipt-tagged pane in the same session. A missing or ambiguous
+match, an unknown native thread creation, or a replaced socket leaves the
+request held. Preserve receipts and verify the exact owner before any manual
+recovery. Non-Codex selections stay Requested. The Nix service retains its
+existing Herdr options while this runtime is under pilot.
+
 ## Row contract (`tasks`)
 
 | Column | Writer | Meaning |
