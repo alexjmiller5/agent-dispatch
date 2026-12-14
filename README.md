@@ -217,6 +217,78 @@ must be on the daemon's `path` (default: the user's and the system's Nix
 profiles). Claude quota needs quota-axi's one-time Keychain grant
 (`quota-axi --allow-keychain-prompt` from a desktop terminal).
 
+## Persistent triggers
+
+Agent Dispatch can create a requested task when a condition changes or an
+event occurs. The existing dispatch consumer opens the agent and records
+acceptance. Use Agent Wake for conditions an existing conversation is waiting on.
+
+On macOS, declare rules in the app's nix-darwin module:
+
+```nix
+services.agent-dispatch.triggers = {
+  disk-cleanup = {
+    intervalSeconds = 60;
+    taskTemplate = "<soma-task-id>";
+    source = {
+      type = "disk";
+      path = "/System/Volumes/Data";
+      below_bytes = 2000000000;
+      rearm_bytes = 3000000000;
+    };
+  };
+  weekly-review = {
+    enable = false; # Configure and preview before enabling.
+    taskTemplate = "<soma-task-id>";
+    source = {
+      type = "schedule";
+      time = "09:00";
+      timezone = "America/New_York";
+      weekdays = [ 0 ]; # Monday is 0.
+      catchup_seconds = 900;
+    };
+  };
+};
+```
+
+`agent-dispatch trigger preview NAME` reports the current source reading
+without writing state or contacting Soma. `trigger status NAME` shows
+the last retained reading and task ID. `trigger run NAME` evaluates the
+rule and may create a task. Outside Nix, set
+`AGENT_DISPATCH_TRIGGER_FILE` to the path of a JSON object keyed by rule
+name. Each value has `source` and `task_template`. Invoke `trigger run` with
+your scheduler. Only run one installed rule per name on a host.
+
+- A disk or command condition opens one incident. The same rule can fire
+  again once the prior task is complete, canceled, removed, or its launch
+  failed, and the check is clear. A reading between disk thresholds keeps
+  the active incident.
+- A schedule fires once per local occurrence. It considers the most
+  recent occurrence within its catch-up window. It skips nonexistent
+  spring clock times and uses the first occurrence when the clock falls back.
+- A `command` source takes `argv` and optionally `timeout_seconds` (default
+  15). Reuse an installed, read-only check. The runner executes its argument
+  vector directly. With `format = "exit-status"`, 0 means matched, 1 means
+  clear, and other exit codes mean unavailable. With the default JSON
+  format, print an object with `state` set to `matched`, `clear`, `hold`,
+  `unavailable`, or `event`. An event also needs a stable string `id`.
+  For workflow events, use the run and attempt IDs together. An unavailable
+  reading never rearms a condition. Configure credentials through the check's
+  own supported auth path.
+- Task templates are live Soma task rows. Use a completed or canceled source
+  row to keep the template out of ordinary dispatch. The runner copies its
+  title, notes, body, links, tags, projects, and dependencies when present.
+  New tasks use the dispatcher's configured logical date and start as High,
+  AI, To Do, and Requested. Edit task instructions in Soma.
+- The rule saves a pending task before sending it to the hub. Retries use
+  the same row ID and the create-only insert route. Retained state survives
+  restarts. Choose a new rule name when changing its hub or source type.
+- Inspect and preview work with the normal dispatch credential. A live trigger
+  requires permission to create tasks through Soma's `/v1/rows/insert` route.
+  Confirm the scope before enabling. The ordinary subscription and patch
+  grants do not provide this permission. A rejected creation is logged and
+  retains the pending task for retry.
+
 ## Service setup (once per hub)
 
 1. Catalog `tasks.dispatch` (select `Requested` / `Started` / `Failed`).

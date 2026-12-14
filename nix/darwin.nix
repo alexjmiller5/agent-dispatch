@@ -16,6 +16,13 @@ let
   exe = lib.getExe' cfg.package "agent-dispatch";
   optional = name: value: lib.optionalAttrs (value != null) { ${name} = value; };
 
+  triggerFile = pkgs.writeText "agent-dispatch-triggers.json" (builtins.toJSON (
+    lib.mapAttrs (_: rule: {
+      inherit (rule) source;
+      task_template = rule.taskTemplate;
+    }) cfg.triggers
+  ));
+
   environment = {
     HOME = "/Users/${cfg.user}";
     PATH = cfg.path;
@@ -40,6 +47,7 @@ let
   // lib.optionalAttrs (cfg.healthcheckUrlCommand != [ ]) {
     AGENT_DISPATCH_HEALTHCHECK_URL_COMMAND = builtins.toJSON cfg.healthcheckUrlCommand;
   }
+  // lib.optionalAttrs (cfg.triggers != { }) { AGENT_DISPATCH_TRIGGER_FILE = toString triggerFile; }
   // optional "AGENT_DISPATCH_DUE_TASKS_SINCE" cfg.dueTasks.since
   // optional "AGENT_DISPATCH_TIME_ZONE" cfg.timeZone
   // optional "AGENT_DISPATCH_HERDR_WORKSPACE" cfg.herdrWorkspace
@@ -203,6 +211,33 @@ in
       };
     };
 
+    triggers = lib.mkOption {
+      default = { };
+      description = "Persistent rules which create requested tasks. Each named rule runs independently.";
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          enable = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = "Run the rule in launchd. A disabled rule is still available for CLI inspection.";
+          };
+          intervalSeconds = lib.mkOption {
+            type = lib.types.ints.positive;
+            default = 60;
+            description = "launchd interval for examining the trigger source.";
+          };
+          taskTemplate = lib.mkOption {
+            type = lib.types.nonEmptyStr;
+            description = "ID of a live Soma task holding the title, instructions and task metadata to copy.";
+          };
+          source = lib.mkOption {
+            type = lib.types.attrsOf lib.types.anything;
+            description = "Agent Dispatch source definition. See the CLI and README for disk, schedule and command formats. Do not put secrets here.";
+          };
+        };
+      });
+    };
+
     timeZone = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -276,11 +311,15 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable (lib.mkMerge [ {
     assertions = [ {
       assertion = !cfg.dueTasks.enable || cfg.dueTasks.since != null;
       message = "Agent Dispatch automatic due tasks require dueTasks.since before activation.";
-    } ];
+    } ] ++ lib.mapAttrsToList (name: rule: {
+      assertion = builtins.match "[A-Za-z0-9][A-Za-z0-9_-]{0,63}" name != null
+        && builtins.elem (rule.source.type or null) [ "disk" "schedule" "command" ];
+      message = "Agent Dispatch trigger ${name} requires a valid name and a disk, schedule, or command source.";
+    }) cfg.triggers;
 
     environment.systemPackages = [ wrapper ];
 
@@ -322,5 +361,20 @@ in
       StandardOutPath = "${cfg.stateDir}/agent-dispatch.log";
       StandardErrorPath = "${cfg.stateDir}/agent-dispatch.log";
     };
-  };
+  } {
+    launchd.user.agents = lib.mapAttrs' (name: rule:
+      lib.nameValuePair "agent-dispatch-trigger-${name}" {
+        serviceConfig = {
+          Label = "${cfg.label}.trigger.${name}";
+          ProgramArguments = [ exe "trigger" "run" name ];
+          EnvironmentVariables = environment;
+          RunAtLoad = true;
+          StartInterval = rule.intervalSeconds;
+          ProcessType = "Background";
+          WorkingDirectory = cfg.stateDir;
+          StandardErrorPath = "${cfg.stateDir}/agent-dispatch.log";
+        };
+      }
+    ) (lib.filterAttrs (_: rule: rule.enable) cfg.triggers);
+  } ]);
 }

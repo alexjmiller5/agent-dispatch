@@ -111,3 +111,15 @@ class Hub:
             "/v1/rows/patch",
             {"table": table, "id": row_id, "values": values, "expected_revision": revision},
         )
+
+    def insert_task(self, row: dict) -> None:
+        result = self._json(
+            "/v1/rows/insert",
+            {"table": "tasks", "columns": list(row), "rows": [row]},
+        )
+        if (
+            not isinstance(result, dict)
+            or result.get("rejected")
+            or not (result.get("inserted") == [row["id"]] or result.get("existing") == [row["id"]])
+        ):
+            raise HubError("trigger task insert was not confirmed")

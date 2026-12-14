@@ -26,6 +26,8 @@ class FakeHub:
         self.batches: list[dict] = []
         self.acks: list[str] = []
         self.patches: list[dict] = []
+        self.inserts = 0
+        self.lost_insert_reply = False
         self.conflicts = 0  # next N patches lose to a concurrent edit
         self.status = None  # force every response to this status
 
@@ -86,9 +88,32 @@ class FakeHub:
             return httpx.Response(200, json={"acked_seq": "1"})
         if path == "/v1/rows/pull":
             return self.pull(json.loads(request.content))
+        if path == "/v1/rows/insert":
+            return self.insert(json.loads(request.content))
         if path == "/v1/rows/patch":
             return self.patch(json.loads(request.content))
         return httpx.Response(404)
+
+    def insert(self, body):
+        assert body["table"] == "tasks" and len(body["rows"]) == 1
+        row = body["rows"][0]
+        assert set(body["columns"]) == set(row)
+        self.inserts += 1
+        key = row["id"]
+        existed = key in self.rows
+        if not existed:
+            self.request(key, **{k: v for k, v in row.items() if k not in ("id", "dispatch")})
+        if self.lost_insert_reply:
+            self.lost_insert_reply = False
+            raise httpx.ReadTimeout("lost reply")
+        return httpx.Response(
+            200,
+            json={
+                "inserted": [] if existed else [key],
+                "existing": [key] if existed else [],
+                "rejected": [],
+            },
+        )
 
     def pull(self, body):
         assert body["table"] == "tasks" and 1 <= body["limit"] <= 200

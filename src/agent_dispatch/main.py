@@ -5,6 +5,7 @@ agent-dispatch once     one reconciliation pass over Requested tasks, no polling
 agent-dispatch due-preview  list eligible automatic tasks without launching or patching
 agent-dispatch retry-failed [--apply]  preview or requeue failed handoffs that never sent a prompt
 agent-dispatch prompt   print the prompt template in effect (copy it to edit)
+agent-dispatch trigger {preview,status,run} NAME   inspect or evaluate a persistent rule
 """
 
 import json
@@ -14,6 +15,7 @@ import time
 import structlog
 
 from .config import CredentialError, Settings, resolve_token
+from .triggers import trigger_cli
 from .dispatch import DEFAULT_PROMPT, Dispatcher, quota_axi
 from .herdr import Herdr
 from .core import Core
@@ -73,6 +75,8 @@ def cli(argv: list[str] | None = None) -> int:
 def _cli(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     command = args[0] if args else "--help"
+    if command == "trigger":
+        return trigger_cli(args[1:])
     if command not in ("watch", "once", "prompt", "due-preview", "retry-failed"):
         print(__doc__.strip(), file=sys.stderr)
         return 0 if command in ("-h", "--help") else 2

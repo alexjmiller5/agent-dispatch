@@ -34,7 +34,10 @@ agent choice, install and service setup.
   Generation changes, damaged cache and a selected fix made future by clock
   rollback rebuild from the archive. At most 10,000 distinct future timestamps
   and 8 MB of cache are retained; exceeding capacity holds automatic work.
-- `src/agent_dispatch/main.py` - the watch loop and CLI (`watch`, `once`, `prompt`).
+- `src/agent_dispatch/triggers.py` - recurring rule sources, local restart-safe
+  incident state and create-only task requests. Each rule uses normal dispatch
+  eligibility and launch receipts through the Soma consumer.
+- `src/agent_dispatch/main.py` - the watch loop and CLI, including trigger commands.
 - `nix/darwin.nix` - `services.agent-dispatch` (generic options only).
 
 ## Rules
@@ -91,7 +94,8 @@ profile credential (`agent-dispatch-v1`): `subscriptions:consume:<id>`,
 `tables:read:tasks` (the hub requires a whole-table read for a subscription
 consumer), column reads `id,updated_at,hub_at,dispatch,notes` and patches of
 `dispatch,notes` only. Automatic due dispatch additionally requires the consumer's
-exact `streams:read:<location-stream>` grant. No files, no inserts, no other tables. The token lives
+exact `streams:read:<location-stream>` grant. No files or other tables. Opt-in trigger rules additionally need task
+creation permission on the hub. The token lives
 in the Mac's login Keychain; rotating or revoking it touches only this job.
 Herdr, quota-axi and the agents are the user's own installs on the same Mac.
 

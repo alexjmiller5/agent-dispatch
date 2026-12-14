@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     failure_notification_command: list[str] = Field(default_factory=list)
     healthcheck_url_command: list[str] = Field(default_factory=list)
     state_dir: Path = Field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state"))
+    trigger_file: Path | None = None
     hold_seconds: int = Field(default=30, ge=0, le=30)
     due_tasks_enabled: bool = False
     due_tasks_since: date | None = None
