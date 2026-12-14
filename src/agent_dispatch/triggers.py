@@ -10,9 +10,10 @@ import subprocess
 import sys
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
+from importlib.resources import files
 from tempfile import NamedTemporaryFile
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -132,6 +133,17 @@ def observe(source: Disk | Schedule | Command, now: datetime) -> Reading:
         raise ValueError("trigger command failed or returned an invalid reading") from None
 
 
+POLICY_CONFIG = json.loads(
+    files("agent_dispatch").joinpath("task_creation_policy.json").read_text()
+)
+POLICY_REF = {
+    "id": "agent-dispatch-tasks-v1",
+    "revision": hashlib.sha256(
+        json.dumps(POLICY_CONFIG, separators=(",", ":")).encode()
+    ).hexdigest(),
+}
+
+
 TEMPLATE_FIELDS = ("title", "notes", "body", "links", "tags", "project_ids", "blocked_by_ids")
 
 
@@ -147,7 +159,7 @@ class Runner:
     ):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name):
             raise ValueError("invalid trigger name")
-        self.rule, self.hub = rule, hub
+        self.name, self.rule, self.hub = name, rule, hub
         self.directory = directory / "triggers"
         self.path = self.directory / (name + ".json")
         self.binding = hashlib.sha256(
@@ -196,16 +208,13 @@ class Runner:
                 state.update(condition=None, task=None)
             elif reading["state"] == "matched":
                 if incident is None:
-                    incident = uuid4().hex
+                    incident = self.prepare(state, "condition:" + uuid4().hex, now)
                     state["condition"] = incident
-                    self.prepare(state, incident, now)
                 state["task"] = incident
             elif reading["state"] == "event":
-                event_task = hashlib.sha256(f"{self.binding}:{reading['id']}".encode()).hexdigest()[
-                    :32
-                ]
-                if state["task"] != event_task:
-                    self.prepare(state, event_task, now)
+                occurrence = self.occurrence("event:" + reading["id"])
+                if state["task"] != self.task_id(occurrence):
+                    self.prepare(state, "event:" + reading["id"], now)
             self.save(state)
             if state.get("pending"):
                 self.deliver(state)
@@ -222,7 +231,17 @@ class Runner:
             )
         )
 
-    def prepare(self, state: dict, task: str, now: datetime) -> None:
+    def occurrence(self, identity: str) -> str:
+        return json.dumps([self.name, identity], ensure_ascii=False, separators=(",", ":"))
+
+    def task_id(self, occurrence: str) -> str:
+        identity = ["v1", POLICY_CONFIG["sourceKind"], self.rule.task_template, occurrence]
+        return uuid5(
+            UUID(POLICY_CONFIG["namespace"]),
+            json.dumps(identity, ensure_ascii=False, separators=(",", ":")),
+        ).hex
+
+    def prepare(self, state: dict, identity: str, now: datetime) -> str:
         rows = self.hub.rows(
             "tasks", ["id", "deleted_at", *TEMPLATE_FIELDS], {"id": self.rule.task_template}
         )
@@ -231,21 +250,35 @@ class Runner:
         template = rows[0]
         local = now.astimezone(ZoneInfo(self.timezone)) if self.timezone else now.astimezone()
         day = (local - timedelta(minutes=self.day_start_minutes)).date().isoformat()
+        occurrence = self.occurrence(identity)
+        task = self.task_id(occurrence)
+        values = {
+            key: json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            if isinstance(value, (dict, list))
+            else value
+            for key in TEMPLATE_FIELDS
+            if (value := template.get(key)) is not None
+        }
+        values.update(
+            status="To Do", lane="AI", priority="High", dispatch="Requested", due_date=day
+        )
         state.update(
             task=task,
             pending={
-                **{key: template[key] for key in TEMPLATE_FIELDS if template.get(key) is not None},
-                "id": task,
-                "status": "To Do",
-                "lane": "AI",
-                "priority": "High",
-                "dispatch": "Requested",
-                "due_date": day,
+                "policy": POLICY_REF,
+                "sourceId": self.rule.task_template,
+                "occurrenceKey": occurrence,
+                "target": {"kind": "generated", "id": task},
+                "updatedAt": now.astimezone(UTC)
+                .isoformat(timespec="milliseconds")
+                .replace("+00:00", "Z"),
+                "values": values,
             },
         )
+        return task
 
     def deliver(self, state: dict) -> None:
-        self.hub.insert_task(state["pending"])
+        self.hub.create_task(state["pending"])
         del state["pending"]
         self.save(state)
 

@@ -1,0 +1,8 @@
+{
+  "namespace": "c1d3a41f-0b4a-4b3c-a689-2711d4732f40",
+  "sourceKind": "agent-dispatch-rule",
+  "occurrenceType": "string",
+  "table": "tasks",
+  "columns": ["blocked_by_ids", "body", "dispatch", "due_date", "lane", "links", "notes", "priority", "project_ids", "status", "tags", "title"],
+  "origin": {"kind": "manual", "table": "tasks", "relation": "derived_from"}
+}

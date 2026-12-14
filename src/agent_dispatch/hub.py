@@ -4,6 +4,7 @@ revision-checked patches."""
 from collections.abc import Callable
 
 import httpx
+from soma.creation import validate_creation_receipt
 
 USER_AGENT = "agent-dispatch/0.1"
 
@@ -112,14 +113,15 @@ class Hub:
             {"table": table, "id": row_id, "values": values, "expected_revision": revision},
         )
 
-    def insert_task(self, row: dict) -> None:
-        result = self._json(
-            "/v1/rows/insert",
-            {"table": "tasks", "columns": list(row), "rows": [row]},
-        )
+    def create_task(self, intent: dict) -> None:
+        path = "/v1/rows/create"
+        response = self.request("POST", path, json=intent)
+        try:
+            result = response.json()
+        except ValueError:
+            result = None
         if (
-            not isinstance(result, dict)
-            or result.get("rejected")
-            or not (result.get("inserted") == [row["id"]] or result.get("existing") == [row["id"]])
+            validate_creation_receipt(intent, {"status": response.status_code, "data": result})
+            is None
         ):
-            raise HubError("trigger task insert was not confirmed")
+            raise HubError(f"trigger task creation was not confirmed ({response.status_code})")

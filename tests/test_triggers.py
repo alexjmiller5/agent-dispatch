@@ -190,3 +190,10 @@ def test_check_can_be_updated_without_rearming_a_live_incident(rig, monkeypatch)
     source["rearm_bytes"] = 4
     assert make(source).tick(NOW)["task"] == first
     assert tasks.inserts == 1
+
+
+def test_task_identity_matches_soma_policy_vector(rig):
+    _, make = rig
+    rule = make({"type": "schedule", "time": "14:00", "timezone": "UTC"}, "weekly")
+    identity = rule.occurrence("event:2026-12-14T14:00:00+00:00")
+    assert rule.task_id(identity) == "85f873b3c72c50e39ff9e6c6974cd06e"

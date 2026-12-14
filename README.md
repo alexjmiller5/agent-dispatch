@@ -280,14 +280,18 @@ your scheduler. Only run one installed rule per name on a host.
   title, notes, body, links, tags, projects, and dependencies when present.
   New tasks use the dispatcher's configured logical date and start as High,
   AI, To Do, and Requested. Edit task instructions in Soma.
-- The rule saves a pending task before sending it to the hub. Retries use
-  the same row ID and the create-only insert route. Retained state survives
-  restarts. Choose a new rule name when changing its hub or source type.
-- Inspect and preview work with the normal dispatch credential. A live trigger
-  requires permission to create tasks through Soma's `/v1/rows/insert` route.
-  Confirm the scope before enabling. The ordinary subscription and patch
-  grants do not provide this permission. A rejected creation is logged and
-  retains the pending task for retry.
+- The rule saves a pending creation intent before sending it. Retries use
+  the same occurrence and target ID through Soma's policy-bound
+  `/v1/rows/create` route. Soma records the source template and never edits an
+  existing task during creation. Choose a new rule name when changing its hub
+  or source type.
+- Use the bundled `src/agent_dispatch/task_creation_policy.json` as the
+  `agent-dispatch-tasks-v1` entry in Soma's service-owned
+  `ROW_CREATION_POLICIES`. Add the exact `rows:create:agent-dispatch-tasks-v1:<revision>`
+  grant alongside the normal dispatch scopes and enroll the consumer with
+  that profile. Verify `/v1/session` advertises the current policy under
+  `capabilities.rowCreation`. Never grant table-wide write access for triggers.
+  A rejected creation is logged and the pending intent is retained for retry.
 
 ## Service setup (once per hub)
 

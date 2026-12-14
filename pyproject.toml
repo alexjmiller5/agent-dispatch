@@ -7,6 +7,7 @@ dependencies = [
     "httpx>=0.28",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
+    "soma",
     "structlog>=25.1",
     "tzfpy>=2,<3",
     "websockets>=15,<17",
@@ -37,3 +38,6 @@ testpaths = ["tests"]
 [tool.ruff]
 src = ["src", "tests"]
 line-length = 100
+
+[tool.uv.sources]
+soma = { git = "https://github.com/alexjmiller5/soma.git", rev = "2104400ad2b46db5fce94a46fabedd623043cdab" }

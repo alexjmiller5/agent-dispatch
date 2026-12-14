@@ -95,7 +95,7 @@ profile credential (`agent-dispatch-v1`): `subscriptions:consume:<id>`,
 consumer), column reads `id,updated_at,hub_at,dispatch,notes` and patches of
 `dispatch,notes` only. Automatic due dispatch additionally requires the consumer's
 exact `streams:read:<location-stream>` grant. No files or other tables. Opt-in trigger rules additionally need task
-creation permission on the hub. The token lives
+creation through the app's exact revision-bound Soma policy. The token lives
 in the Mac's login Keychain; rotating or revoking it touches only this job.
 Herdr, quota-axi and the agents are the user's own installs on the same Mac.
 
