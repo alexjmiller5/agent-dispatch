@@ -173,6 +173,27 @@ class RexCodex:
         except UNAVAILABLE:
             raise HerdrError("not_ready", "Cannot verify the Rex worker receipt") from None
 
+    def reuse(self, name, task, prior_name, prior_task, session):
+        """Bind a new delivery receipt to a live, previously dispatched Codex thread."""
+        try:
+            worker = self.get(prior_name, prior_task)
+            if worker.get("kind") == "claude" or worker["session"] != session:
+                return False
+            blocks = self.run_rex("block", "ls", "-s", session, "--json")["blocks"]
+            if not any(block["block_id"] == worker["block"] for block in blocks):
+                return False
+            self.ready(prior_name)
+            thread = self.call_codex("thread/read", {"threadId": worker["thread"]})["thread"]
+            if thread["id"] != worker["thread"] or thread["status"]["type"] not in (
+                "idle",
+                "active",
+            ):
+                return False
+        except (HerdrError, *UNAVAILABLE):
+            return False
+        durable_write(self.worker_path(name), json.dumps({**worker, "task": task}))
+        return True
+
     def start(self, name, spec, cwd, title, workspace, task, *, session=None):
         if spec.kind != "codex" and not self.claude_enabled:
             raise HerdrError("not_ready", "The Rex pilot only handles Codex")

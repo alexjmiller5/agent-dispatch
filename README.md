@@ -233,8 +233,9 @@ services.agent-dispatch.triggers = {
     source = {
       type = "disk";
       path = "/System/Volumes/Data";
-      below_bytes = 2000000000;
-      rearm_bytes = 3000000000;
+      below_bytes = 5000000000;
+      step_bytes = 1000000000;
+      rearm_bytes = 6000000000;
     };
   };
   weekly-review = {
@@ -263,6 +264,16 @@ your scheduler. Only run one installed rule per name on a host.
   again once the prior task is complete, canceled, removed, or its launch
   failed, and the check is clear. A reading between disk thresholds keeps
   the active incident.
+- With optional `step_bytes`, a disk rule fires at or below each new
+  positive level (5, 4, 3, 2 and 1 GB above). A single reading crossing
+  several levels creates one task. While a task is open the lowest crossing
+  waits. The next low reading after completion sends one follow-up. Reaching
+  the rearm value resets the levels. State survives process restarts.
+  Rex prefers Codex when quota permits and the title names no agent. Each
+  pass has its own task and delivery receipt. A live Codex conversation
+  receives the next prompt through its native queue. A closed or unavailable
+  worker gets a replacement through normal dispatch. Claude supports initial
+  prompts only.
 - A schedule fires once per local occurrence. It considers the most
   recent occurrence within its catch-up window. It skips nonexistent
   spring clock times and uses the first occurrence when the clock falls back.

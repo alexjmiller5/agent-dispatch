@@ -32,6 +32,7 @@ class Disk(Definition):
     path: Path
     below_bytes: int = Field(gt=0)
     rearm_bytes: int = Field(gt=0)
+    step_bytes: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def validate_bounds(self):
@@ -97,7 +98,9 @@ def free_bytes(path: Path) -> int:
 def observe(source: Disk | Schedule | Command, now: datetime) -> Reading:
     if isinstance(source, Disk):
         available = free_bytes(source.path)
-        if available < source.below_bytes:
+        if available < source.below_bytes or (
+            source.step_bytes and available == source.below_bytes
+        ):
             state = "matched"
         elif available >= source.rearm_bytes:
             state = "clear"
@@ -204,7 +207,10 @@ class Runner:
             reading = self.preview(now)
             state.update(reading=reading, checked_at=now.isoformat())
             incident = state["condition"]
-            if reading["state"] == "clear" and incident and self.ended(incident):
+            source = self.rule.source
+            if isinstance(source, Disk) and source.step_bytes:
+                self.disk_step(state, source, now)
+            elif reading["state"] == "clear" and incident and self.ended(incident):
                 state.update(condition=None, task=None)
             elif reading["state"] == "matched":
                 if incident is None:
@@ -219,6 +225,33 @@ class Runner:
             if state.get("pending"):
                 self.deliver(state)
             return state
+
+    def disk_step(self, state: dict, source: Disk, now: datetime) -> None:
+        reading, prior = state["reading"], state["condition"]
+        if reading["state"] == "clear":
+            state.pop("waiting_bytes", None)
+            state.pop("level_bytes", None)
+            state.pop("previous_task", None)
+            if prior and self.ended(prior):
+                state.update(task=None, condition=None)
+            return
+        if reading["state"] != "matched":
+            return
+        step = source.step_bytes
+        # Round up to the lowest crossed positive threshold. Never replay skipped levels.
+        drops = min(
+            (source.below_bytes - reading["free_bytes"]) // step, (source.below_bytes - 1) // step
+        )
+        level = source.below_bytes - drops * step
+        level = min(level, state.get("waiting_bytes", level))
+        if level >= state.get("level_bytes", source.rearm_bytes):
+            return
+        if prior and not self.ended(prior):
+            state["waiting_bytes"] = level
+            return
+        state.pop("waiting_bytes", None)
+        state.update(previous_task=prior, level_bytes=level)
+        state["condition"] = self.prepare(state, "condition:" + uuid4().hex, now)
 
     def ended(self, task: str) -> bool:
         rows = self.hub.rows("tasks", ["id", "status", "dispatch", "deleted_at"], {"id": task})

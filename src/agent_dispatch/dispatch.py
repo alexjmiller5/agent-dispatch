@@ -296,7 +296,9 @@ class Dispatcher:
                 return
             if error.code != "agent_not_found":
                 return self.fail(task, f"Herdr is unavailable: {error}", automatic=automatic)
-        spec, why = self.choose(row["title"] or "")
+        disk = self.disk_context(task)
+        title = row["title"] or ""
+        spec, why = self.choose(title, prefer_codex=True) if disk else self.choose(title)
         if spec is None:
             if self.automatic(row):
                 return
@@ -306,7 +308,7 @@ class Dispatcher:
         if not row or not self.eligible(row):
             return
         try:
-            if not self.launch(name, spec, row):
+            if not self.launch(name, spec, row, previous=disk.get("previous_task")):
                 return
         except HerdrError as error:
             if error.code in ("auth_pending", "not_ready"):
@@ -415,13 +417,31 @@ class Dispatcher:
             log.warning("automatic task held", task=row["id"], reason=type(error).__name__)
             return False
 
-    def choose(self, title: str) -> tuple[AgentSpec | None, str]:
+    def disk_context(self, task: str) -> dict:
+        if isinstance(self.herdr, RexCodex):
+            for path in (self.settings.state_dir / "triggers").glob("*.json"):
+                try:
+                    state = json.loads(path.read_text())
+                except (OSError, ValueError):
+                    continue
+                if state.get("task") == task and state.get("level_bytes"):
+                    return state
+        return {}
+
+    def choose(self, title: str, *, prefer_codex=False) -> tuple[AgentSpec | None, str]:
         agents = self.settings.agents
         for alias in sorted(agents, key=len, reverse=True):
             if _alias_pattern(alias).search(title):
                 return agents[alias], f"named in the title ({alias})"
         left = self.quota()
         floor = self.settings.min_quota_percent
+        if (
+            prefer_codex
+            and left.get("codex") is not None
+            and left["codex"] >= floor
+            and "codex" in agents
+        ):
+            return agents["codex"], "repeat disk prompts use the native Codex queue"
         for role in ("default_agent", "fallback_agent"):
             spec = agents[getattr(self.settings, role)]
             percent = left.get(spec.kind)
@@ -433,28 +453,37 @@ class Dispatcher:
         )
         return None, f"no agent quota left ({seen}; minimum {floor:g}%)"
 
-    def launch(self, name: str, spec: AgentSpec, row: dict) -> bool:
+    def launch(self, name: str, spec: AgentSpec, row: dict, *, previous=None) -> bool:
         # Session admission can fail safely before there is a worker to reconcile.
         destination = (
             {"session": self.herdr.resolve_session()} if isinstance(self.herdr, RexCodex) else {}
         )
         self.handoffs.write(row["id"], "blank", automatic=self.automatic(row))
-        tab = self.herdr.start(
-            name,
-            spec,
-            self.settings.cwd,
-            short_label(row["title"]),
-            self.settings.herdr_workspace,
-            row["id"],
-            **destination,
+        reused = (
+            previous
+            and spec.kind == "codex"
+            and self.herdr.reuse(
+                name, row["id"], agent_name(previous), previous, destination["session"]
+            )
         )
+        if not reused:
+            tab = self.herdr.start(
+                name,
+                spec,
+                self.settings.cwd,
+                short_label(row["title"]),
+                self.settings.herdr_workspace,
+                row["id"],
+                **destination,
+            )
         try:
             return self.deliver(name, row)
         except HerdrError:
             if self.handoffs.read(row["id"]) == "delivering":
                 # The prompt may have reached the agent. Never close it or resend.
                 return False
-            self.herdr.close(tab)
+            if not reused:
+                self.herdr.close(tab)
             raise
 
     def deliver(self, name: str, row: dict) -> bool:
@@ -473,6 +502,12 @@ class Dispatcher:
             .replace("{task_id}", current["id"])
             .replace("{title}", current["title"] or "")
         )
+        if disk := self.disk_context(row["id"]):
+            text += (
+                f"\nDisk threshold {disk['level_bytes']} bytes reached. "
+                f"Latest reading: {disk['reading']['free_bytes']} bytes free. "
+                "Recheck space before acting. This task is one pass only."
+            )
         latest = self.read(row["id"])
         if not latest or any(latest[k] != current[k] for k in ("updated_at", "hub_at")):
             return False

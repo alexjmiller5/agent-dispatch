@@ -305,3 +305,46 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
     assert native.started == 0
     assert len([call for call in runtime.run_rex.call_args_list if call.args[0] == "run"]) == 1
     assert runtime.prompt_path(agent_name(TASK)).stat().st_mode & 0o777 == 0o600
+
+
+def test_disk_followup_reuses_live_thread_or_replaces_closed_one(tmp_path):
+    for live in (True, False):
+        root = tmp_path / str(live)
+        root.mkdir()
+        fake, native, runtime, dispatcher = setup(root)
+        dispatcher.handle(fake.rows[TASK])
+        native.queue.clear()
+        fake.edit(TASK, status="Completed", dispatch="Started")
+        second = "2" * 32
+        fake.request(second, "Free disk space")
+        state = root / "triggers"
+        state.mkdir()
+        (state / "disk.json").write_text(
+            json.dumps(
+                dict(task=second, previous_task=TASK, level_bytes=30, reading=dict(free_bytes=28))
+            )
+        )
+        original = runtime.run_rex.side_effect
+        runtime.run_rex.side_effect = lambda *args: (
+            {"blocks": [{"block_id": BLOCK}] if live else []}
+            if args[0] == "block"
+            else original(*args)
+        )
+        dispatcher.handle(fake.rows[second])
+        dispatcher.handle(fake.rows[second])
+        assert native.started == (1 if live else 2)
+        assert len(native.queue) == 1
+        assert fake.rows[second]["dispatch"] == "Requested"
+        assert "28 bytes" in native.queue[0]["input"][0]["text"]
+        assert runtime.get(agent_name(second))["task"] == second
+        assert runtime.get(agent_name(TASK))["task"] == TASK
+        native.turns.append(
+            {
+                "id": "t2",
+                "items": [
+                    {"type": "userMessage", "clientId": native.queue.pop()["clientUserMessageId"]}
+                ],
+            }
+        )
+        dispatcher.handle(fake.rows[second])
+        assert fake.rows[second]["dispatch"] == "Started" and not native.queue

@@ -197,3 +197,43 @@ def test_task_identity_matches_soma_policy_vector(rig):
     rule = make({"type": "schedule", "time": "14:00", "timezone": "UTC"}, "weekly")
     identity = rule.occurrence("event:2026-12-14T14:00:00+00:00")
     assert rule.task_id(identity) == "85f873b3c72c50e39ff9e6c6974cd06e"
+
+
+def test_disk_steps_restart_coalesce_and_reset(rig, monkeypatch):
+    tasks, make = rig
+    source = dict(type="disk", path="/", below_bytes=50, rearm_bytes=60, step_bytes=10)
+
+    def tick(free):
+        monkeypatch.setattr("agent_dispatch.triggers.free_bytes", lambda path: free)
+        return make(source).tick(NOW)["task"]
+
+    assert tick(51) is None
+    first = tick(50)
+    assert first and tick(40) == tick(28) == first
+    tasks.edit(first, status="Completed")
+    second = tick(39)
+    assert second != first and tasks.inserts == 2
+    assert make(source).status()["previous_task"] == first
+    tasks.edit(second, status="Completed")
+    assert tick(59) == tick(30) == tick(21) == second
+    third = tick(20)
+    assert third != second
+    tasks.edit(third, status="Completed")
+    fourth = tick(9)
+    tasks.edit(fourth, status="Completed")
+    assert fourth != third and tick(0) == fourth
+    assert tick(60) is None
+    assert tick(27) != fourth
+    assert not make(source).status().get("previous_task")
+    assert tasks.inserts == 5
+
+
+def test_disk_five_steps(rig, monkeypatch):
+    tasks, make = rig
+    source = dict(type="disk", path="/", below_bytes=5, rearm_bytes=6, step_bytes=1)
+    for free in (5, 4, 3, 2, 1):
+        monkeypatch.setattr("agent_dispatch.triggers.free_bytes", lambda path: free)
+        task = make(source).tick(NOW)["task"]
+        tasks.edit(task, status="Completed")
+        assert make(source).tick(NOW)["task"] == task
+    assert tasks.inserts == 5

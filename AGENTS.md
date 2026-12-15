@@ -36,7 +36,10 @@ agent choice, install and service setup.
   and 8 MB of cache are retained; exceeding capacity holds automatic work.
 - `src/agent_dispatch/triggers.py` - recurring rule sources, local restart-safe
   incident state and create-only task requests. Each rule uses normal dispatch
-  eligibility and launch receipts through the Soma consumer.
+  eligibility and launch receipts through the Soma consumer. Disk rules with
+  `step_bytes` retain the lowest pending level and serialize cleanup tasks.
+  A follow-up can reuse a live Rex Codex thread through a fresh task receipt.
+  Only local trigger state links the previous task to the current one.
 - `src/agent_dispatch/main.py` - the watch loop and CLI, including trigger commands.
 - `nix/darwin.nix` - `services.agent-dispatch` (generic options only).
 
