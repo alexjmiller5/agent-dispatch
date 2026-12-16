@@ -327,8 +327,8 @@ def test_disk_followup_reuses_live_thread_or_replaces_closed_one(tmp_path):
         )
         original = runtime.run_rex.side_effect
         runtime.run_rex.side_effect = lambda *args: (
-            {"blocks": [{"block_id": BLOCK}] if live else []}
-            if args[0] == "block"
+            ({"foreground": None} if not live and native.started == 1 else original(*args))
+            if args[0] == "api"
             else original(*args)
         )
         dispatcher.handle(fake.rows[second])
@@ -378,3 +378,30 @@ def test_custom_title_or_missing_helper_keeps_dispatch_working(tmp_path):
             dispatcher.handle(fake.rows[TASK])
         prompt = native.queue[0]["input"][0]["text"]
         assert BLOCK in prompt and "rex-tab-title" not in prompt
+
+
+def test_disk_reuses_older_moved_worker_after_recovery(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    dispatcher.handle(fake.rows[TASK])
+    native.queue.clear()
+    second = "2" * 32
+    fake.request(second, "Free disk space")
+    state = tmp_path / "triggers"
+    state.mkdir()
+    (state / "disk.json").write_text(
+        json.dumps(
+            dict(task=second, workers=["3" * 32, TASK], level_bytes=30, reading=dict(free_bytes=28))
+        )
+    )
+    original = runtime.run_rex.side_effect
+
+    def rex(*args):
+        if args[0] == "api" and args[3] != BLOCK:
+            return {"foreground": None}
+        return original(*args)
+
+    runtime.run_rex.side_effect = rex
+    dispatcher.handle(fake.rows[second])
+    assert native.started == 1
+    assert runtime.get(agent_name(second))["block"] == BLOCK
+    assert "watch" in native.queue[0]["input"][0]["text"]

@@ -225,6 +225,7 @@ def test_disk_steps_restart_coalesce_and_reset(rig, monkeypatch):
     assert tick(60) is None
     assert tick(27) != fourth
     assert not make(source).status().get("previous_task")
+    assert make(source).status()["workers"][:2] == [fourth, third]
     assert tasks.inserts == 5
 
 
@@ -237,3 +238,22 @@ def test_disk_five_steps(rig, monkeypatch):
         tasks.edit(task, status="Completed")
         assert make(source).tick(NOW)["task"] == task
     assert tasks.inserts == 5
+
+
+def test_remember_cleanup_worker_without_firing(rig, tmp_path, monkeypatch):
+    from agent_dispatch.main import cli
+
+    tasks, make = rig
+    source = dict(type="disk", path="/", below_bytes=5, rearm_bytes=6, step_bytes=1)
+    runner = make(source)
+    runner.tick(NOW)
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps({"rule": {"source": source, "task_template": "template"}}))
+    monkeypatch.setenv("AGENT_DISPATCH_TRIGGER_FILE", str(rules))
+    monkeypatch.setenv("AGENT_DISPATCH_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_DISPATCH_HUB_URL", "https://hub.example")
+    monkeypatch.setenv("AGENT_DISPATCH_SUBSCRIPTION_ID", "fake")
+    for _ in range(2):
+        assert cli(["trigger", "remember", "rule", "--task", "1" * 32]) == 0
+    assert runner.status()["workers"] == ["1" * 32]
+    assert not tasks.inserts

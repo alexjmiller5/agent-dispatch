@@ -308,7 +308,9 @@ class Dispatcher:
         if not row or not self.eligible(row):
             return
         try:
-            if not self.launch(name, spec, row, previous=disk.get("previous_task")):
+            if not self.launch(
+                name, spec, row, previous=disk.get("workers") or [disk.get("previous_task")]
+            ):
                 return
         except HerdrError as error:
             if error.code in ("auth_pending", "not_ready"):
@@ -459,12 +461,10 @@ class Dispatcher:
             {"session": self.herdr.resolve_session()} if isinstance(self.herdr, RexCodex) else {}
         )
         self.handoffs.write(row["id"], "blank", automatic=self.automatic(row))
-        reused = (
-            previous
-            and spec.kind == "codex"
-            and self.herdr.reuse(
-                name, row["id"], agent_name(previous), previous, destination["session"]
-            )
+        reused = spec.kind == "codex" and any(
+            self.herdr.reuse(name, row["id"], agent_name(prior), prior, destination["session"])
+            for prior in previous or ()
+            if prior and prior != row["id"]
         )
         if not reused:
             tab = self.herdr.start(
@@ -506,7 +506,7 @@ class Dispatcher:
             text += (
                 f"\nDisk threshold {disk['level_bytes']} bytes reached. "
                 f"Latest reading: {disk['reading']['free_bytes']} bytes free. "
-                "Recheck space before acting. This task is one pass only."
+                "Recheck free space now. Continue safe cleanup toward recovery. Follow the task notes for the background watch and reuse this thread."
             )
         latest = self.read(row["id"])
         if not latest or any(latest[k] != current[k] for k in ("updated_at", "hub_at")):

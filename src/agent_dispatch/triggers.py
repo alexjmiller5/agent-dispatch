@@ -228,6 +228,8 @@ class Runner:
 
     def disk_step(self, state: dict, source: Disk, now: datetime) -> None:
         reading, prior = state["reading"], state["condition"]
+        if prior:
+            state["workers"] = list(dict.fromkeys([prior, *state.get("workers", [])]))[:32]
         if reading["state"] == "clear":
             state.pop("waiting_bytes", None)
             state.pop("level_bytes", None)
@@ -318,9 +320,12 @@ class Runner:
 
 def trigger_cli(args: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agent-dispatch trigger")
-    parser.add_argument("operation", choices=["preview", "status", "run"])
+    parser.add_argument("operation", choices=["preview", "status", "run", "remember"])
     parser.add_argument("name")
+    parser.add_argument("--task", type=UUID)
     opts = parser.parse_args(args)
+    if bool(opts.task) != (opts.operation == "remember"):
+        parser.error("remember requires --task and only remember accepts it")
     settings = Settings()
     try:
         rules = json.loads(settings.trigger_file.read_text()) if settings.trigger_file else {}
@@ -340,7 +345,17 @@ def trigger_cli(args: list[str]) -> int:
                 settings.time_zone,
                 settings.day_start_minutes,
             )
-            if opts.operation == "preview":
+            if opts.operation == "remember":
+                if not isinstance(rule.source, Disk) or not rule.source.step_bytes:
+                    raise ValueError("only stepped disk rules reuse workers")
+                with runner.locks.lock(runner.path.name) as acquired:
+                    if not acquired or not (state := runner.status()):
+                        raise ValueError("rule is busy or has no state")
+                    state["workers"] = list(
+                        dict.fromkeys([opts.task.hex, *state.get("workers", [])])
+                    )[:32]
+                    runner.save(state)
+            elif opts.operation == "preview":
                 print(json.dumps(runner.preview(datetime.now(UTC))))
             elif opts.operation == "status":
                 print(json.dumps({k: v for k, v in runner.status().items() if k != "pending"}))

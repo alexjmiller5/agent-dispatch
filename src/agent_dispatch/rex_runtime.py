@@ -179,9 +179,6 @@ class RexCodex:
             worker = self.get(prior_name, prior_task)
             if worker.get("kind") == "claude" or worker["session"] != session:
                 return False
-            blocks = self.run_rex("block", "ls", "-s", session, "--json")["blocks"]
-            if not any(block["block_id"] == worker["block"] for block in blocks):
-                return False
             self.ready(prior_name)
             thread = self.call_codex("thread/read", {"threadId": worker["thread"]})["thread"]
             if thread["id"] != worker["thread"] or thread["status"]["type"] not in (
@@ -288,7 +285,7 @@ class RexCodex:
                 "api",
                 "call",
                 "-s",
-                worker["session"],
+                worker["block"],
                 "com.superlogical.terminal.process",
                 json.dumps({"block_id": worker["block"]}),
             )
