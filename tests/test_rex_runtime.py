@@ -62,6 +62,7 @@ def setup(tmp_path):
     native = Native()
     runtime = RexCodex(tmp_path, Path("/fixture/codex.sock"), Path("/fixture/rex.sock"), SESSION)
     runtime.call_codex = native.rpc
+    runtime.title_guidance = lambda worker: ""
     runtime.identity = lambda: ("codex", "rex")
 
     def mock_rex(*args):
@@ -348,3 +349,32 @@ def test_disk_followup_reuses_live_thread_or_replaces_closed_one(tmp_path):
         )
         dispatcher.handle(fake.rows[second])
         assert fake.rows[second]["dispatch"] == "Started" and not native.queue
+
+
+def test_remote_codex_requests_title_only_for_unnamed_window(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    del runtime.title_guidance
+    with patch("subprocess.check_output", return_value="unnamed\n") as title:
+        dispatcher.handle(fake.rows[TASK])
+    assert title.call_args.args[0] == [
+        "rex-tab-title",
+        "--block",
+        BLOCK,
+        "--report-unnamed",
+        "codex",
+        THREAD,
+    ]
+    prompt = native.queue[0]["input"][0]["text"]
+    assert f"rex-tab-title --block {BLOCK} task 'Short Title' --resume-id {THREAD}" in prompt
+    assert "two Title Case words" in prompt
+    assert "24 characters" in prompt
+
+
+def test_custom_title_or_missing_helper_keeps_dispatch_working(tmp_path):
+    for index, result in enumerate(["", FileNotFoundError()]):
+        fake, native, runtime, dispatcher = setup(tmp_path / str(index))
+        del runtime.title_guidance
+        with patch("subprocess.check_output", side_effect=[result]):
+            dispatcher.handle(fake.rows[TASK])
+        prompt = native.queue[0]["input"][0]["text"]
+        assert BLOCK in prompt and "rex-tab-title" not in prompt

@@ -21,7 +21,8 @@ agent choice, install and service setup.
   receipts. Independent of production Soma routing and terminal input.
 - `src/agent_dispatch/rex_runtime.py` - Codex and Claude worker provisioning in
   Rex with native input and acceptance. Retains launch receipts and
-  reconciles a lost Rex reply by a unique receipt-tagged block. Claude uses
+  reconciles a lost Rex reply by a unique receipt-tagged block. Remote Codex
+  checks rex-tab-title with the recorded block and thread before prompting. Claude uses
   a native initial prompt and retains the TUI's approval interactions.
 - `src/agent_dispatch/dispatch.py` - one task: guards, adopt-by-agent-name,
   agent choice (title alias, then quota-axi), selected backend start bare ->

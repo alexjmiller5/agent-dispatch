@@ -303,6 +303,28 @@ class RexCodex:
             pass
         raise HerdrError("not_ready", "The exact Rex block is unavailable")
 
+    @staticmethod
+    def title_guidance(worker):
+        # Remote Codex starts before Rex creates its block, outside the pane's shell.
+        block, thread = worker["block"], worker["thread"]
+        try:
+            status = subprocess.check_output(
+                ["rex-tab-title", "--block", block, "--report-unnamed", "codex", thread],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if status.strip() != "unnamed":
+            return ""
+        return (
+            "Once the original task is clear, name this tab with two Title Case words "
+            "of at most 24 characters. Replace the example in "
+            f"rex-tab-title --block {block} task 'Short Title' --resume-id {thread}. "
+            "Keep that title on resumes and follow-ups. Preserve manual names.\n\n"
+        )
+
     def prompt(self, name, text):
         self.ready(name)
         worker = self.get(name)
@@ -311,7 +333,7 @@ class RexCodex:
         text = (
             f"Your interactive Codex terminal is Rex block {worker['block']}. "
             "Shell commands run from the Codex app-server and may lack REX_BLOCK.\n\n"
-            f"{text}"
+            f"{self.title_guidance(worker)}{text}"
         )
         try:
             status = submit(self.call_codex, self.receipts, worker["task"], worker["thread"], text)[

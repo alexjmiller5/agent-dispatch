@@ -64,6 +64,9 @@ signed out; credentials are app-owned.
 
 Codex shell tools execute in the app-server environment. The initial task
 prompt carries the exact Rex block ID for operations that require its pane.
+When the optional `rex-tab-title` helper is on the service PATH, Dispatch asks it
+to restore the conversation title and includes naming instructions only for
+an unnamed tab. Manual names take precedence. Helper failures do not block delivery.
 
 A lost Rex reply can be reconciled against a unique receipt-tagged pane.
 A lost session-creation reply is reconciled against the exact unique session label
