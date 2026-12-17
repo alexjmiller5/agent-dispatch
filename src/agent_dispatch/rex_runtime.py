@@ -214,6 +214,8 @@ class RexCodex:
                 worker.update(
                     kind="claude", thread=str(uuid4()), executable=executable, args=spec.args()
                 )
+                if router := shutil.which("agent-account"):
+                    worker["launcher"] = [router, "run", "claude"]
                 durable_write(path, json.dumps(worker))
                 return None
             durable_write(path, json.dumps(worker))
@@ -364,7 +366,7 @@ class RexCodex:
                 "--shell=none",
                 "--json",
                 "--",
-                worker["executable"],
+                *(worker.get("launcher") or [worker["executable"]]),
                 "--session-id",
                 worker["thread"],
                 *worker["args"],

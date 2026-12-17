@@ -17,6 +17,8 @@ from zoneinfo import ZoneInfo
 import httpx
 import structlog
 
+from . import accounts
+from .accounts import parse_quota  # noqa: F401 - re-exported for callers
 from .config import AgentSpec, Settings
 from .herdr import HerdrError
 from .handoffs import Handoffs
@@ -72,37 +74,24 @@ def short_label(title: str) -> str:
     return " ".join(w[:1].upper() + w[1:] for w in kept[:3]) or "Task"
 
 
-def parse_quota(text: str) -> dict[str, float | None]:
-    """quota-axi --json -> {provider: effective percent left across all models}."""
-    try:
-        providers = json.loads(text)["providers"]
-    except (ValueError, KeyError, TypeError):
-        return {}
-    out = {}
-    for provider in providers:
-        known = [
-            a.get("effectivePercentRemaining")
-            for a in (provider.get("quotaSemantics") or {}).get("effectiveAvailability") or []
-            if a.get("scope") == "all_models" and a.get("status") == "known"
-        ]
-        out[provider.get("provider")] = known[0] if known else None
-    return out
-
-
 def quota_axi(settings: Settings) -> Callable[[], dict[str, float | None]]:
+    """{provider: percent} for the account a launch would use. Claude launches
+    route through agent-account, so any Claude account counts; Codex launches go
+    to the one app-server, which runs on the first Codex account."""
+
     def read():
-        try:
-            result = subprocess.run(
-                [settings.quota_axi, "--provider", ",".join(KINDS), "--json"],
-                capture_output=True,
-                text=True,
-                timeout=120,
-                check=False,
+        config = accounts.load()
+        out = {}
+        for kind in KINDS:
+            mine = config.of(kind)
+            if kind == "codex":
+                mine = mine[:1]
+            chosen, seen = accounts.pick(
+                mine, settings.min_quota_percent, lambda a: accounts.percent(a, settings.quota_axi)
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            log.warning("quota unreadable", error=str(error))
-            return {}
-        return parse_quota(result.stdout)
+            values = [v for v in seen.values() if v is not None]
+            out[kind] = seen[chosen.name] if chosen else (max(values) if values else None)
+        return out
 
     return read
 
@@ -267,7 +256,10 @@ class Dispatcher:
             ):
                 self.handoffs.write(task, "delivered")
                 return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
-            log.warning("uncertain prompt delivery; operator reconciliation required", task=task)
+            if row["status"] not in ("Completed", "Canceled"):  # closed: nothing to reconcile
+                log.warning(
+                    "uncertain prompt delivery; operator reconciliation required", task=task
+                )
             return
         if automatic:
             if row.get("lane") != "AI" or row.get("status") != "To Do":
@@ -300,9 +292,9 @@ class Dispatcher:
         title = row["title"] or ""
         spec, why = self.choose(title, prefer_codex=True) if disk else self.choose(title)
         if spec is None:
-            if self.automatic(row):
-                return
-            return self.fail(task, why, automatic=automatic)
+            # No account has usage: the request waits for the next pass.
+            log.info("capture queued", task=task, reason=why)
+            return
         # Quota selection can take time; honor edits made while it ran.
         row = self.read(task)
         if not row or not self.eligible(row):

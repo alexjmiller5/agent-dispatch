@@ -16,6 +16,7 @@ dependencies = [
 [project.scripts]
 agent-dispatch = "agent_dispatch.main:cli"
 agent-dispatch-rex-codex = "agent_dispatch.rex_codex:cli"
+agent-account = "agent_dispatch.accounts:cli"
 
 [build-system]
 requires = ["hatchling"]

@@ -55,6 +55,7 @@
       });
 
       darwinModules.default = import ./nix/darwin.nix self;
+      homeModules.agent-accounts = import ./nix/home.nix self;
 
       checks = forAllSystems (pkgs: {
         cli = pkgs.runCommand "agent-dispatch-cli" { } ''

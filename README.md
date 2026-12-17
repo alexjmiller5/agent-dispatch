@@ -171,8 +171,47 @@ checks, stream access and reviewed candidate floor are verified.
    medium reasoning effort (its configured model).
 2. Otherwise the default agent (`opus`) when [quota-axi](https://github.com/kunchenguid/quota-axi)
    shows its provider at or above `minQuotaPercent` (1), else the fallback
-   (`codex`) by the same test.
-3. Neither: `Failed`, with both providers' numbers in the note.
+   (`codex`) by the same test. Claude counts as available when any configured
+   Claude account is; Codex reads the first Codex account, the one the app
+   server runs on.
+3. Neither: the request stays `Requested` and starts on the first pass after
+   usage returns.
+
+## Accounts
+
+`agent-account` runs Claude or Codex on a signed-in account with usage left.
+Accounts are listed in preference order in
+`$XDG_CONFIG_HOME/agent-accounts/config.json` (or `$AGENT_ACCOUNTS_CONFIG`):
+
+```json
+{"min_percent": 5, "accounts": [
+  {"name": "claude-1", "provider": "claude"},
+  {"name": "claude-2", "provider": "claude", "home": "~/.claude-2"}]}
+```
+
+A `home` is that account's `CLAUDE_CONFIG_DIR` or `CODEX_HOME`; leave it out
+for the agent's default login. Without the file there is one default account per
+provider.
+
+```bash
+agent-account status                        # percent left on every account
+agent-account run claude [args...]          # first account with usage left
+agent-account run claude --account claude-2 --resume <id>   # a pinned account
+```
+
+`run` sets `AGENT_ACCOUNT` to the chosen name and replaces itself with the
+agent. When no account has usage left it still starts, on the first account. A
+`CLAUDE_CONFIG_DIR` or `CODEX_HOME` set by hand (without `AGENT_ACCOUNT`) is
+left alone. Readings are cached for 60 seconds.
+
+The home-manager module `homeModules.agent-accounts` writes the config, installs
+`agent-account`, and links the shared parts of `~/.claude` (or `~/.codex`) into
+each extra home: conversations, settings and instructions are shared, so any
+account can resume any session; logins stay separate. With `routeClaude` it also
+installs a `claude` command that runs every Claude start through
+`agent-account` (set `claudeCommand` to the real executable). Sign in to each extra account once
+with its home set (`CLAUDE_CONFIG_DIR=~/.claude-2 claude`, then `/login`).
+Dispatch starts every Claude worker through `agent-account run claude`.
 
 The agent starts bare in the tab, Agent Dispatch waits for it to be idle, then
 sends the prompt.

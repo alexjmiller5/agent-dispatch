@@ -321,7 +321,12 @@ in
       message = "Agent Dispatch trigger ${name} requires a valid name and a disk, schedule, or command source.";
     }) cfg.triggers;
 
-    environment.systemPackages = [ wrapper ];
+    # agent-account (on the daemon PATH) starts each Claude worker on a login
+    # with usage left; accounts come from ~/.config/agent-accounts/config.json.
+    environment.systemPackages = [
+      wrapper
+      (pkgs.writeShellScriptBin "agent-account" ''exec ${lib.getExe' cfg.package "agent-account"} "$@"'')
+    ];
 
     system.activationScripts.postActivation.text = lib.mkAfter ''
       # launchd opens StandardOutPath before the job runs; create it as the

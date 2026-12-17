@@ -275,6 +275,12 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
     worker = runtime.get(agent_name(TASK), TASK)
     launch = next(call.args for call in runtime.run_rex.call_args_list if call.args[0] == "run")
     assert launch[launch.index("--session-id") + 1] == worker["thread"]
+    # Claude starts through the account router, which picks a login with usage.
+    router = launch.index("--") + 1
+    assert launch[router].endswith("agent-account") and launch[router + 1 : router + 3] == (
+        "run",
+        "claude",
+    )
     assert "Codex test" not in launch[-1]
     assert TASK in runtime.prompt_path(agent_name(TASK)).read_text()
 

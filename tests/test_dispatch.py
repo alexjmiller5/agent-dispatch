@@ -192,17 +192,19 @@ def test_unmeasured_claude_quota_counts_as_unavailable(tmp_path):
     assert start[start.index("--kind") + 1] == "codex"
 
 
-def test_no_quota_anywhere_fails_the_task_with_a_note(tmp_path):
+def test_no_quota_anywhere_queues_the_request_until_usage_returns(tmp_path):
     fake = FakeHub([{"id": TASK, "notes": "Earlier context."}])
     fake.request(TASK)
-    d, herdr, _ = dispatcher(tmp_path, fake, quota=Quota(claude=0.5, codex=None))
+    quota = Quota(claude=0.5, codex=None)
+    d, herdr, _ = dispatcher(tmp_path, fake, quota=quota)
     run_watch(d, fake)
     row = fake.rows[TASK]
-    assert herdr.verbs() == ["agent get"] and row["dispatch"] == "Failed"
-    assert row["notes"].startswith("Earlier context.\n\nAgent Dispatch ")
-    assert "no agent quota left" in row["notes"] and "claude 0.5%" in row["notes"]
-    assert "codex not measured" in row["notes"]
+    assert set(herdr.verbs()) == {"agent get"} and row["dispatch"] == "Requested"
+    assert row["notes"] == "Earlier context."
     assert fake.acks == ["d1"]
+    quota.left["claude"] = 40
+    d.reconcile()
+    assert herdr.call("agent start") and fake.rows[TASK]["dispatch"] == "Started"
 
 
 def test_parse_quota_reads_effective_all_models_percent():
@@ -844,3 +846,16 @@ def test_edit_while_checking_dependencies_after_startup_prevents_delivery(tmp_pa
     resumed.reconcile()
     assert herdr.verbs().count("tab create") == 1
     assert herdr.verbs().count("agent prompt") == 1
+
+
+def test_uncertain_delivery_on_a_closed_task_stays_quiet(tmp_path):
+    from structlog.testing import capture_logs
+
+    fake = FakeHub()
+    fake.request(TASK, status="Completed")
+    d, herdr, _ = dispatcher(tmp_path, fake)
+    d.handoffs.write(TASK, "delivering")
+    with capture_logs() as logs:
+        d.handle(fake.rows[TASK])
+    assert not [e for e in logs if "reconciliation" in e["event"]]
+    assert herdr.calls == []

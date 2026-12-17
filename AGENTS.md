@@ -27,7 +27,11 @@ agent choice, install and service setup.
 - `src/agent_dispatch/dispatch.py` - one task: guards, adopt-by-agent-name,
   agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the
-  `Started` / `Failed` patch.
+  `Started` / `Failed` patch. No usage on any account leaves the request queued.
+- `src/agent_dispatch/accounts.py` - `agent-account`: the account list, per-account
+  quota-axi reads and `run`, which starts Claude or Codex on the first account
+  with usage left. `nix/home.nix` installs it and links shared account-home
+  entries.
 - `src/agent_dispatch/schedule.py` - incremental indexed stream reads, newest-event
   selection and offline IANA zone lookup. A serialized atomic cache binds its
   checkpoint, selection and future observations to hub/stream. Share snapshots
