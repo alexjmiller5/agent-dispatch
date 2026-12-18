@@ -523,7 +523,7 @@ class Dispatcher:
             return False
         self.handoffs.write(row["id"], "delivering")
         try:
-            self.herdr.prompt(name, text)
+            self.herdr.prompt(name, text, title=current["title"] or "")
         except HerdrError as error:
             if error.code != "agent_prompt_stalled":
                 raise

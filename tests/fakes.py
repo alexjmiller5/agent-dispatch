@@ -223,7 +223,7 @@ class Herdr:
     def ready(self, name):
         self("agent", "wait", name, "--until", "idle", "--timeout", "90000")
 
-    def prompt(self, name, text):
+    def prompt(self, name, text, title=""):
         self("agent", "prompt", name, text, "--wait", "--until", "working", "--timeout", "30000")
 
     def enter(self, name):

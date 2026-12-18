@@ -292,8 +292,10 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
         "run",
         "claude",
     )
-    assert "Codex test" not in launch[-1]
+    # The template body stays out of argv; only the title rides along, on its own line.
+    assert "Work " not in launch[-1]
     assert TASK in launch[-1] and str(runtime.prompt_file) in launch[-1]
+    assert "\n\nCodex test\n\n" in launch[-1]
 
     folder = runtime.claude_home / "projects" / "fixture"
     folder.mkdir(parents=True)

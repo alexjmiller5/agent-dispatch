@@ -322,11 +322,11 @@ class RexCodex:
             "Keep that title on resumes and follow-ups. Preserve manual names.\n\n"
         )
 
-    def prompt(self, name, text):
+    def prompt(self, name, text, title=""):
         self.ready(name)
         worker = self.get(name)
         if worker.get("kind") == "claude":
-            return self.launch_claude(name, worker, text)
+            return self.launch_claude(name, worker, text, title)
         text = (
             f"Your interactive Codex terminal is Rex block {worker['block']}. "
             "Shell commands run from the Codex app-server and may lack REX_BLOCK.\n\n"
@@ -341,14 +341,18 @@ class RexCodex:
         if status != "accepted":
             raise HerdrError("delivery_pending", f"Codex delivery is {status}")
 
-    def launch_claude(self, name, worker, text):
+    def launch_claude(self, name, worker, text, title=""):
         if worker.get("launched"):
             raise HerdrError("delivery_pending", "Claude launch already attempted")
         try:
-            # Point Claude at the template, keeping task text out of argv and Rex's block command.
+            # Point Claude at the template, keeping the task body out of argv and Rex's block
+            # command. The title gets its own line so the user can spot the task in the pane.
             if self.prompt_file and self.prompt_file.is_file():
+                shown = " ".join((title or "").split())
                 bootstrap = (
-                    f"Agent Dispatch sent you one task: soma `tasks` row {worker['task']}. "
+                    "Agent Dispatch sent you one task:\n\n"
+                    + (f"{shown}\n\n" if shown else "")
+                    + f"soma `tasks` row {worker['task']}. "
                     f"Read {self.prompt_file} and follow it; {{task_id}} there is that row."
                 )
             else:
