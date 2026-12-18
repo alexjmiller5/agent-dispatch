@@ -1,3 +1,4 @@
+import pytest
 import os
 import json
 from pathlib import Path
@@ -52,6 +53,14 @@ class Native:
             return {"data": self.queue}
         assert method == "thread/turns/list"
         return {"data": self.turns}
+
+
+@pytest.fixture(autouse=True)
+def installed_agents(monkeypatch):
+    # Hermetic: the agents and the account router need not be installed on the runner.
+    monkeypatch.setattr(
+        "agent_dispatch.rex_runtime.shutil.which", lambda name: f"/fixture/bin/{name}"
+    )
 
 
 def setup(tmp_path):
