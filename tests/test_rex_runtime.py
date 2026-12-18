@@ -267,6 +267,8 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
     fake, native, runtime, dispatcher = setup(tmp_path)
     runtime.claude_home = tmp_path / "claude"
     runtime.claude_enabled = True
+    runtime.prompt_file = tmp_path / "prompt.md"
+    runtime.prompt_file.write_text("Work {task_id}.")
     dispatcher.choose = lambda _: (AgentSpec(kind="claude"), "fixture")
 
     with patch.object(runtime, "claude_authenticated", return_value=True):
@@ -282,7 +284,7 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
         "claude",
     )
     assert "Codex test" not in launch[-1]
-    assert TASK in runtime.prompt_path(agent_name(TASK)).read_text()
+    assert TASK in launch[-1] and str(runtime.prompt_file) in launch[-1]
 
     folder = runtime.claude_home / "projects" / "fixture"
     folder.mkdir(parents=True)
@@ -311,7 +313,7 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
     assert fake.rows[TASK]["dispatch"] == "Started"
     assert native.started == 0
     assert len([call for call in runtime.run_rex.call_args_list if call.args[0] == "run"]) == 1
-    assert runtime.prompt_path(agent_name(TASK)).stat().st_mode & 0o777 == 0o600
+    assert not (tmp_path / "rex-prompts").exists()
 
 
 def test_disk_followup_reuses_live_thread_or_replaces_closed_one(tmp_path):

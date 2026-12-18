@@ -112,6 +112,7 @@ def _cli(argv: list[str] | None = None) -> int:
             settings.rex_session,
             claude_enabled=settings.runtime == "rex",
             create_session=settings.rex_create_session,
+            prompt_file=settings.prompt_file,
         )
     elif settings.runtime == "core":
         backend = Core(settings.core)

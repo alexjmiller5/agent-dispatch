@@ -36,11 +36,12 @@ class RexCodex:
         *,
         claude_enabled=False,
         create_session=False,
+        prompt_file: Path | None = None,
     ):
         self.receipts = Handoffs(state_dir)
         self.workers = state_dir / "rex-workers"
-        self.prompts = state_dir / "rex-prompts"
         self.claude_enabled = claude_enabled
+        self.prompt_file = prompt_file
         self.claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
         self.codex_socket = codex_socket
         self.rex_socket = rex_socket
@@ -100,9 +101,6 @@ class RexCodex:
 
     def worker_path(self, name):
         return self.workers / hashlib.sha256(name.encode()).hexdigest()
-
-    def prompt_path(self, name):
-        return self.prompts / self.worker_path(name).name
 
     def claude_authenticated(self, executable):
         result = subprocess.run(
@@ -347,9 +345,14 @@ class RexCodex:
         if worker.get("launched"):
             raise HerdrError("delivery_pending", "Claude launch already attempted")
         try:
-            prompt_path = self.prompt_path(name)
-            durable_write(prompt_path, text)
-            bootstrap = f"Read the Agent Dispatch task instructions from this file and follow them: {prompt_path}"
+            # Point Claude at the template, keeping task text out of argv and Rex's block command.
+            if self.prompt_file and self.prompt_file.is_file():
+                bootstrap = (
+                    f"Agent Dispatch sent you one task: soma `tasks` row {worker['task']}. "
+                    f"Read {self.prompt_file} and follow it; {{task_id}} there is that row."
+                )
+            else:
+                bootstrap = text.strip()
             worker.update(launched=True, bootstrap=bootstrap)
             path = self.worker_path(name)
             durable_write(path, json.dumps(worker))
