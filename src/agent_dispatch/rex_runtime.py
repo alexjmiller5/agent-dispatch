@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from websockets.exceptions import WebSocketException
 
 from .handoffs import Handoffs, durable_write
-from .herdr import HerdrError
+from .errors import HerdrError
 from .rex_codex import ProtocolError, codex_rpc, socket_identity, submit
 
 UNAVAILABLE = (

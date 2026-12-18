@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from agent_dispatch.dispatch import Dispatcher
-from agent_dispatch.herdr import HerdrError
+from agent_dispatch.errors import HerdrError
 from agent_dispatch.hub import HubError
 from fakes import FakeHerdr, FakeHub
 from test_dispatch import TASK, Quota, hub_for, settings

@@ -1,7 +1,7 @@
 # Agent Dispatch - agent instructions
 
 A launchd job on an always-on Mac that turns Soma tasks marked
-`dispatch = Requested` into agent sessions in new Herdr tabs. Built from the
+`dispatch = Requested` into agent sessions in new Rex panes. Built from the
 mini-job template: one long-lived user agent (`agent-dispatch watch`) holding an
 outbound long poll on a Soma hub subscription. README.md has the row contract,
 agent choice, install and service setup.
@@ -14,8 +14,7 @@ agent choice, install and service setup.
 - `src/agent_dispatch/hub.py` - durable-pull-v1 poll/ack, projected pulls,
   revision-checked patches. Never a hot loop: 401/403 and a missing credential
   wait an hour, 429/5xx honor Retry-After or back off 1 to 60 s.
-- `src/agent_dispatch/herdr.py` - legacy TUI lifecycle adapter; errors carry Herdr's error code.
-- `src/agent_dispatch/core.py` - native desktop lifecycle via core JSON-RPC, explicit space labels, idle-only sends and exact task ownership.
+- `src/agent_dispatch/errors.py` - the backend error type, keyed by a stable code.
 - `src/agent_dispatch/rex_codex.py` - opt-in Codex queue CLI for a Rex TUI attached
   to a dedicated app-server, correlated native acceptance and fail-closed retry
   receipts. Independent of production Soma routing and terminal input.
@@ -70,7 +69,7 @@ agent choice, install and service setup.
   Darwin uses F_FULLFSYNC without an unsupported-operation downgrade. Sync
   failures propagate and prevent new delivery. Restart tests are not power-loss
   proof. An uncertain prompt stays pending
-  for operator reconciliation through Herdr and Soma, never an automatic resend.
+  for operator reconciliation through Rex and Soma, never an automatic resend.
 - Automatic due dispatch is opt-in (`due_tasks_enabled`) and requires an explicit
   earliest date (`due_tasks_since`). Only blank-dispatch, dated AI To Do tasks
   without session history qualify. Use 05:00 in the newest valid live fix
@@ -78,8 +77,8 @@ agent choice, install and service setup.
   Failed reads/missing location hold automatic work; credential failures back off
   an hour. Explicit requests retain their existing calendar. `due-preview` never
   patches tasks or launches agents. All existing holds and receipts apply.
-- **Never launch twice.** The Herdr agent name is derived from the task id; an
-  existing agent is adopted. `Failed` is terminal until someone sets `Requested`.
+- **Never launch twice.** The worker name is derived from the task id; an
+  existing worker receipt is adopted. `Failed` is terminal until someone sets `Requested`.
   `retry-failed --apply` does that in bulk only for eligible failed explicit
   dispatches with a blank receipt and no existing session.
 - **Outcomes live on the row** (`dispatch`, a `notes` line), not only the log.
@@ -88,7 +87,7 @@ agent choice, install and service setup.
   The optional healthcheck reports only the count of open Failed dispatches.
   Configure a separate check with a credential scoped to just that check.
 - The app names no secret store and no machine path; the consumer's config
-  supplies hub URL, subscription id, credential command, Herdr workspace.
+  supplies hub URL, subscription id, credential command, Rex session.
 - The default prompt preserves assigned task lanes while waiting for user action;
   lane means who will do most of the work. Only an explicit user instruction
   changes an assigned lane, including correction of an initial misclassification.
@@ -105,23 +104,13 @@ consumer), column reads `id,updated_at,hub_at,dispatch,notes` and patches of
 exact `streams:read:<location-stream>` grant. No files or other tables. Opt-in trigger rules additionally need task
 creation through the app's exact revision-bound Soma policy. The token lives
 in the Mac's login Keychain; rotating or revoking it touches only this job.
-Herdr, quota-axi and the agents are the user's own installs on the same Mac.
+Rex, quota-axi and the agents are the user's own installs on the same Mac.
 
 ## Development
 
 uv + pytest + Ruff, venv and bytecode outside the iCloud checkout (justfile).
-`just test` (fake hub via `httpx.MockTransport`, fake Herdr in `tests/fakes.py`),
+`just test` (fake hub via `httpx.MockTransport`, scripted fake backend in `tests/fakes.py`),
 `just check` (Ruff + `nix flake check`), `nix build`. TDD; mutation-test new
 branches. Deploy = push, then bump the flake input in the consumer's nix-config
 and rebuild that Mac; verify `launchctl list com.alexmiller.agent-dispatch` and
 the log (`just logs`).
-
-Native core selection is opt-in through `runtime = "core"`, with an explicit
-native space ID in `herdrWorkspace`. Uncertain prompt delivery never repeats.
-Native startup waits stay Requested with a blank receipt. Hard launch errors
-mark the task Failed. Native credential status is checked before creating a terminal. The
-terminal uses the dispatch service's PATH for the same agent binaries. One
-unresolved startup per provider holds later launches across restarts. A blank
-Codex sign-in screen can be restarted in its existing terminal after external
-sign-in succeeds; session-bearing, active and uncertain-delivery processes are
-never restarted. Authentication stays in the agent's native store.

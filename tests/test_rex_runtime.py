@@ -8,7 +8,7 @@ import httpx
 from agent_dispatch.config import AgentSpec, Settings
 from agent_dispatch.dispatch import Dispatcher, agent_name
 from agent_dispatch.hub import Hub
-from agent_dispatch.herdr import HerdrError
+from agent_dispatch.errors import HerdrError
 from agent_dispatch.rex_runtime import RexCodex
 from fakes import SUB, TOKEN, URL, FakeHub
 
@@ -413,3 +413,18 @@ def test_disk_reuses_older_moved_worker_after_recovery(tmp_path):
     assert native.started == 1
     assert runtime.get(agent_name(second))["block"] == BLOCK
     assert "watch" in native.queue[0]["input"][0]["text"]
+
+
+def test_receipts_are_pruned_only_once_their_task_is_closed(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    dispatcher.handle(fake.rows[TASK])
+    worker = runtime.worker_path(agent_name(TASK))
+    receipt = dispatcher.handoffs.path(TASK)
+    assert worker.exists() and receipt.exists()
+
+    dispatcher.prune_receipts()
+    assert worker.exists() and receipt.exists()
+
+    fake.edit(TASK, status="Completed")
+    dispatcher.prune_receipts()
+    assert not worker.exists() and not receipt.exists()

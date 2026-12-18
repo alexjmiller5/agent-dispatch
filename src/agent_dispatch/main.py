@@ -17,8 +17,6 @@ import structlog
 from .config import CredentialError, Settings, resolve_token
 from .triggers import trigger_cli
 from .dispatch import DEFAULT_PROMPT, Dispatcher, quota_axi
-from .herdr import Herdr
-from .core import Core
 from .hub import Hub, HubError
 from .rex_runtime import RexCodex
 
@@ -29,7 +27,7 @@ def watch(
     hub: Hub, settings: Settings, dispatcher: Dispatcher, *, sleep=time.sleep, iterations=None
 ):
     dirty, backoff, next_reconcile = True, 1.0, 0.0
-    next_healthcheck = 0.0
+    next_healthcheck = next_prune = 0.0
     while iterations is None or iterations > 0:
         iterations = None if iterations is None else iterations - 1
         try:
@@ -40,6 +38,9 @@ def watch(
                 if time.monotonic() >= next_healthcheck:
                     dispatcher.report_health()
                     next_healthcheck = time.monotonic() + 60
+                if time.monotonic() >= next_prune:
+                    dispatcher.prune_receipts()
+                    next_prune = time.monotonic() + 3600
             batch = hub.poll(settings.subscription_id, settings.hold_seconds)
             if batch["events"]:
                 # Events are wake-ups; the rows decide. ACK only after the pass.
@@ -98,7 +99,8 @@ def _cli(argv: list[str] | None = None) -> int:
         return 0
     settings.state_dir.mkdir(parents=True, exist_ok=True)
     hub = Hub(settings.hub_url, lambda: resolve_token(settings))
-    if settings.runtime in ("rex", "rex-codex"):
+    backend = None  # previews and requeues never launch an agent
+    if command in ("watch", "once"):
         if not all((settings.rex_socket, settings.rex_codex_socket, settings.rex_session)):
             print(
                 "Rex requires REX_SOCKET, REX_CODEX_SOCKET and REX_SESSION settings",
@@ -114,10 +116,6 @@ def _cli(argv: list[str] | None = None) -> int:
             create_session=settings.rex_create_session,
             prompt_file=settings.prompt_file,
         )
-    elif settings.runtime == "core":
-        backend = Core(settings.core)
-    else:
-        backend = Herdr(settings.herdr, settings.herdr_session)
     dispatcher = Dispatcher(hub, settings, backend, quota_axi(settings))
     if command == "due-preview":
         try:

@@ -1,13 +1,13 @@
 # nix-darwin module: Agent Dispatch as a kept-alive launchd USER agent
 # (`agent-dispatch watch`) holding an outbound long poll on a Soma hub
 # subscription over tasks.dispatch. Each Requested task becomes an agent session
-# in a new tab of the user's Herdr server. Nothing reaches into this machine.
+# in a new pane of the user's Rex server. Nothing reaches into this machine.
 #
 # Options are generic; a consumer's config supplies the hub URL, its
 # subscription and how to read the job's own credential.
 #
 # Runs in the login session (gui/<uid>) so credentialCommand can read the login
-# Keychain (ssh-descended shells cannot) and herdr reaches the user's server.
+# Keychain (ssh-descended shells cannot) and rex reaches the user's server.
 self:
 { config, lib, pkgs, ... }:
 
@@ -29,9 +29,7 @@ let
     AGENT_DISPATCH_HUB_URL = cfg.hubUrl;
     AGENT_DISPATCH_SUBSCRIPTION_ID = cfg.subscriptionId;
     AGENT_DISPATCH_STATE_DIR = cfg.stateDir;
-    AGENT_DISPATCH_HERDR_SESSION = cfg.herdrSession;
     AGENT_DISPATCH_RUNTIME = cfg.runtime;
-    AGENT_DISPATCH_CORE = cfg.core;
     AGENT_DISPATCH_CWD = cfg.cwd;
     AGENT_DISPATCH_PROMPT_FILE = cfg.promptFile;
     AGENT_DISPATCH_DUE_TASKS_ENABLED = lib.boolToString cfg.dueTasks.enable;
@@ -50,8 +48,7 @@ let
   // lib.optionalAttrs (cfg.triggers != { }) { AGENT_DISPATCH_TRIGGER_FILE = toString triggerFile; }
   // optional "AGENT_DISPATCH_DUE_TASKS_SINCE" cfg.dueTasks.since
   // optional "AGENT_DISPATCH_TIME_ZONE" cfg.timeZone
-  // optional "AGENT_DISPATCH_HERDR_WORKSPACE" cfg.herdrWorkspace
-  // lib.optionalAttrs (cfg.runtime == "rex") {
+  // {
     AGENT_DISPATCH_REX_SOCKET = cfg.rex.socket;
     AGENT_DISPATCH_REX_CODEX_SOCKET = cfg.rex.codexSocket;
     AGENT_DISPATCH_REX_SESSION = cfg.rex.session;
@@ -79,7 +76,7 @@ let
     options = {
       kind = lib.mkOption {
         type = lib.types.enum [ "claude" "codex" ];
-        description = "Herdr agent kind.";
+        description = "Agent kind.";
       };
       model = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
@@ -96,7 +93,7 @@ let
 in
 {
   options.services.agent-dispatch = {
-    enable = lib.mkEnableOption "opening an agent session in Herdr for each Soma task marked dispatch Requested";
+    enable = lib.mkEnableOption "opening an agent session in Rex for each Soma task marked dispatch Requested";
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -106,7 +103,7 @@ in
 
     user = lib.mkOption {
       type = lib.types.str;
-      description = "Login user whose session runs the agent, its Herdr server and the agents.";
+      description = "Login user whose session runs the agent, its Rex server and the agents.";
       example = "local-user";
     };
 
@@ -144,9 +141,9 @@ in
     };
 
     runtime = lib.mkOption {
-      type = lib.types.enum [ "tui" "core" "rex" ];
-      default = "tui";
-      description = "Dispatcher runtime: legacy Herdr TUI, native Herdr core, or Rex.";
+      type = lib.types.enum [ "rex" ];
+      default = "rex";
+      description = "Dispatcher runtime: agents open in Rex panes.";
     };
 
     rex = {
@@ -169,25 +166,6 @@ in
       };
 
       createSession = lib.mkEnableOption "creating the named Rex session on its first eligible dispatch";
-    };
-
-    core = lib.mkOption {
-      type = lib.types.str;
-      default = "herdr-core";
-      description = "Native core executable on the service PATH.";
-    };
-
-    herdrSession = lib.mkOption {
-      type = lib.types.str;
-      default = "default";
-      description = "Herdr server session that receives the agent tabs.";
-    };
-
-    herdrWorkspace = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = "TUI workspace id, or required native herdr.space id when runtime is core.";
-      example = "w1";
     };
 
     cwd = lib.mkOption {
@@ -294,7 +272,7 @@ in
       type = lib.types.str;
       default = "/etc/profiles/per-user/${cfg.user}/bin:/run/current-system/sw/bin:/usr/bin:/bin";
       defaultText = lib.literalExpression ''"/etc/profiles/per-user/''${user}/bin:/run/current-system/sw/bin:/usr/bin:/bin"'';
-      description = "PATH for the daemon; must contain herdr and quota-axi (and the agents quota-axi probes).";
+      description = "PATH for the daemon; must contain rex and quota-axi (and the agents quota-axi probes).";
     };
 
     stateDir = lib.mkOption {

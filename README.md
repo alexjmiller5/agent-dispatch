@@ -3,8 +3,7 @@
 Sends a task straight to an AI coding agent. Mark a Soma `tasks` row with
 `dispatch = Requested` (Synapse does it for a capture whose `$` context is
 exactly `agent`) and, within about a second, an always-on Mac opens a new
-[Herdr](https://github.com/ogulcancelik/herdr) tab, starts an agent there and
-hands it the task. The row moves to `Started`, or to `Failed` with the reason
+Rex pane, starts an agent there and hands it the task. The row moves to `Started`, or to `Failed` with the reason
 appended to its notes.
 
 The hub never connects to the Mac: the job holds an outbound long poll on a hub
@@ -35,14 +34,12 @@ A rerun with the same request ID and state directory never resubmits input,
 even with `--submit`. Keep the same state directory across restarts: clearing
 receipts clears this protection. Aged-out or unobservable evidence stays
 uncertain. The CLI uses an experimental app-server API verified against Codex
-0.167.0 and is separate from the Soma watch command and Herdr runtime selection.
+0.167.0 and is separate from the Soma watch command.
 
 ### Rex dispatch runtime
 
-Set `services.agent-dispatch.runtime = "rex"` to route new Codex and Claude
-workers into the configured existing Rex session. The service starts a
-dedicated Codex app-server on a private Unix socket. The default Herdr
-runtime remains available for other deployments. Select a full Rex session ID
+New Codex and Claude workers open in the configured Rex session. The
+service starts a dedicated Codex app-server on a private Unix socket. Select a full Rex session ID
 through `rex.session`, or an existing label that resolves to exactly one ID.
 
 For manual fixtures use a separate test hub and state directory:
@@ -101,7 +98,7 @@ zone; timezone-qualified instants retain their exact time. Match the producer
 calendar during rollout. Holds never change task status, deadlines, lanes or notes.
 
 Set `Requested` again to retry a `Failed` task. A task whose agent is still
-running in Herdr (agent name `task-<first 16 hex of the id>`) is adopted, never
+running (worker name `task-<first 16 hex of the id>`) is adopted, never
 launched twice.
 
 ## Automatic due tasks (opt-in)
@@ -246,15 +243,14 @@ services.agent-dispatch = {
   hubUrl = "https://<hub>";
   subscriptionId = "<subscription id>";
   credentialCommand = [ "/usr/bin/security" "find-generic-password" "-s" "agent-dispatch" "-a" "hub" "-w" ];
-  herdrWorkspace = "w1";            # optional
   # timeZone / dayStartMinutes must match the producer calendar.
   # agents / defaultAgent / fallbackAgent / minQuotaPercent / promptFile / cwd: see nix/darwin.nix
 };
 ```
 
 It runs `agent-dispatch watch` as a kept-alive launchd user agent in the login
-session (so it can read the Keychain and reach the user's Herdr server); the log
-is `~/.local/state/agent-dispatch/agent-dispatch.log`. `herdr` and `quota-axi`
+session (so it can read the Keychain and reach the user's Rex server); the log
+is `~/.local/state/agent-dispatch/agent-dispatch.log`. `rex` and `quota-axi`
 must be on the daemon's `path` (default: the user's and the system's Nix
 profiles). Claude quota needs quota-axi's one-time Keychain grant
 (`quota-axi --allow-keychain-prompt` from a desktop terminal).
@@ -374,7 +370,7 @@ A replacement Mac enrolls a new credential; revoke the old one at
 
 `just test`, `just check`, `just fmt`; `just dev` runs the watcher and
 `just run` one reconciliation pass with your `AGENT_DISPATCH_*` environment.
-Tests drive the job against an in-process fake hub and a fake Herdr.
+Tests drive the job against an in-process fake hub and a scripted fake backend.
 
 Run `REFLEX_REPO=<checkout> just test` to include the real Reflex occurrence-to-dispatch contract regression. It is skipped without the separate producer checkout.
 
@@ -384,7 +380,7 @@ a later eligible request reuses it, including after a daemon restart. The task
 and dependencies are checked after the idle wait, with a final row revision
 check before delivery. Acknowledged prompts are never replayed. If a prompt's
 acknowledgement is lost, delivery remains uncertain and Requested: inspect the
-existing Herdr session and reconcile the Soma dispatch outcome using actual
+existing Rex pane and reconcile the Soma dispatch outcome using actual
 evidence. Never clear the receipt or retry the prompt blindly. This avoids
 replaying work whose delivery cannot be proven either way.
 
@@ -437,39 +433,6 @@ dispatches and retries awaiting agent acknowledgement send a failure ping
 with a count. A healthy pass sends a success
 ping. Alert delivery and grouping are managed by the monitor. Configure its
 timeout to allow for the time a surge of requests can spend starting agents.
-
-## Native desktop sessions
-
-Set `AGENT_DISPATCH_RUNTIME=core` (Nix: `services.agent-dispatch.runtime = "core"`)
-and `AGENT_DISPATCH_HERDR_WORKSPACE` to an existing native space ID. Inspect
-`herdr-app ls` or the core's `doc.get` document `herdr-app` to find that ID.
-`AGENT_DISPATCH_CORE` selects the executable (default `herdr-core`). The default
-runtime remains `tui` for existing installs.
-
-Native dispatch starts an unparented, named terminal with the task ID label and
-`herdr.space`, making it visible in the desktop app. Codex runs with `--no-daemon`.
-The job waits for reported idle readiness and sends only if it is still idle.
-Captures wait as Requested while native sign-in is missing. The daemon checks
-the installed agent's native credential status before opening any tab and
-rechecks queued tasks during its normal reconciliation (at most the long-poll
-hold plus 30 seconds after sign-in). Sign in once with the installed agent
-on this host, for example `codex login --device-auth` or `claude auth login`;
-credentials remain agent-managed, never copied into this service.
-Startup that is not ready also stays Requested and retains its blank receipt.
-Only one unresolved startup per provider may hold the queue. Once a blank
-Codex sign-in screen can use an externally restored login, its process restarts
-in the same terminal and receives the prompt after reporting idle. Existing
-sessions and uncertain prompt deliveries are never restarted or replayed.
-Other startup dialogs stay visible for a person to resolve; they are never
-force-prompted.
-A send without a working acknowledgement retains `delivering` for operator
-reconciliation, never automatic resend. A finished or mismatched named terminal
-is refused. Existing TUI handoff receipts remain authoritative after switching.
-
-On a phone connected over SSH/Mosh, `herdr-core` opens the native terminal picker;
-`herdr-core attach <terminal-id>` attaches directly. Ctrl+\ detaches without
-ending the agent. Phone and desktop attach to the same terminal, not copied
-conversations. Native credentials/enrollment remain in the installed agents.
 
 ### Location checkpoints
 

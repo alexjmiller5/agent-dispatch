@@ -73,16 +73,12 @@ class Settings(BaseSettings):
     location_stream: str = "location"
     time_zone: str | None = None  # absent: the host local calendar
     day_start_minutes: int = Field(default=0, ge=0, le=1439)
-    # Herdr destination for agent tabs; cwd is where each agent session starts.
-    runtime: Literal["tui", "core", "rex-codex", "rex"] = "tui"
+    # Rex destination for agent panes; cwd is where each agent session starts.
+    runtime: Literal["rex-codex", "rex"] = "rex"
     rex_socket: Path | None = None
     rex_codex_socket: Path | None = None
     rex_session: str | None = None
     rex_create_session: bool = False
-    core: str = "herdr-core"
-    herdr: str = "herdr"
-    herdr_session: str = "default"
-    herdr_workspace: str | None = None
     cwd: Path = Field(default_factory=Path.home)
     # The prompt each agent receives; {task_id} and {title} are filled in.
     prompt_file: Path = Field(

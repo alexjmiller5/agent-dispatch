@@ -12,7 +12,7 @@ from agent_dispatch.dispatch import (
     parse_quota,
     short_label,
 )
-from agent_dispatch.herdr import HerdrError
+from agent_dispatch.errors import HerdrError
 from agent_dispatch.hub import Hub
 from agent_dispatch.main import watch
 from fakes import SUB, TOKEN, URL, FakeHerdr, FakeHub
@@ -104,15 +104,6 @@ def test_prompt_file_overrides_the_default(tmp_path):
     d, herdr, _ = dispatcher(tmp_path, fake)
     d.reconcile()
     assert herdr.call("agent prompt")[3] == f"Work task {TASK}: Sort photos. Keep {{braces}}."
-
-
-def test_workspace_is_passed_to_tab_create_when_configured(tmp_path):
-    fake = FakeHub()
-    fake.request(TASK)
-    d, herdr, _ = dispatcher(tmp_path, fake, herdr_workspace="w1")
-    d.reconcile()
-    create = herdr.call("tab create")
-    assert create[create.index("--workspace") + 1] == "w1"
 
 
 # --- agent choice ------------------------------------------------------------

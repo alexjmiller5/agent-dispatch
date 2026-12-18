@@ -6,7 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from agent_dispatch.herdr import Herdr, HerdrError
+import subprocess
+
+from agent_dispatch.errors import HerdrError
 from agent_dispatch.triggers import POLICY_REF
 
 SUB = "1d6f0a52-8c1e-4b0e-9a57-3e2f4c6b7d80"
@@ -156,6 +158,82 @@ class FakeHub:
         self.patches.append({"id": body["id"], **body["values"]})
         self.edit(body["id"], **body["values"])
         return httpx.Response(200, json={"id": row["id"], "revision": {}})
+
+
+# The dispatcher contract (get/start/ready/prompt/enter/close) expressed as
+# Herdr CLI calls, so the fake below can script each step.
+class Herdr:
+    def __init__(self, executable: str, session: str):
+        self.base = [executable, "--session", session]
+
+    def __call__(self, *args: str):
+        try:
+            result = subprocess.run(
+                [*self.base, *args], capture_output=True, text=True, timeout=180, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise HerdrError("unavailable", f"{type(error).__name__}: {error}") from None
+        if result.returncode:
+            text = (result.stderr or result.stdout).strip()
+            try:
+                error = json.loads(text)["error"]
+                raise HerdrError(error["code"], error["message"])
+            except (ValueError, KeyError, TypeError):
+                raise HerdrError("failed", text[:300]) from None
+        if args[:2] == ("agent", "read"):
+            return result.stdout
+        return json.loads(result.stdout) if result.stdout.strip() else {}
+
+    def get(self, name, task):
+        return self("agent", "get", name)
+
+    def start(self, name, spec, cwd, title, workspace, task):
+        destination = ("--workspace", workspace) if workspace else ()
+        created = self(
+            "tab",
+            "create",
+            *destination,
+            "--cwd",
+            str(cwd),
+            "--label",
+            title,
+            "--no-focus",
+        )
+        tab = created["result"]["tab"]["tab_id"]
+        pane = created["result"]["root_pane"]["pane_id"]
+        try:
+            self(
+                "agent",
+                "start",
+                name,
+                "--kind",
+                spec.kind,
+                "--pane",
+                pane,
+                "--timeout",
+                "90000",
+                "--",
+                *spec.args(),
+            )
+        except HerdrError:
+            self.close(tab)
+            raise
+        return tab
+
+    def ready(self, name):
+        self("agent", "wait", name, "--until", "idle", "--timeout", "90000")
+
+    def prompt(self, name, text):
+        self("agent", "prompt", name, text, "--wait", "--until", "working", "--timeout", "30000")
+
+    def enter(self, name):
+        self("agent", "send-keys", name, "enter")
+
+    def close(self, tab):
+        try:
+            self("tab", "close", tab)
+        except HerdrError:
+            pass
 
 
 class FakeHerdr(Herdr):

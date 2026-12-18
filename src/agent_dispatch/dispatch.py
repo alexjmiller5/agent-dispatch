@@ -20,7 +20,7 @@ import structlog
 from . import accounts
 from .accounts import parse_quota  # noqa: F401 - re-exported for callers
 from .config import AgentSpec, Settings
-from .herdr import HerdrError
+from .errors import HerdrError
 from .handoffs import Handoffs
 from .hub import Hub, HubError, RevisionConflict
 from .rex_runtime import RexCodex
@@ -128,6 +128,24 @@ class Dispatcher:
                     and row.get("agent_sessions") in (None, "")
                 ):
                     self.handle(row)
+
+    def prune_receipts(self) -> None:
+        """Receipts only guard open work against a second launch; drop them once closed."""
+        workers = getattr(self.herdr, "workers", None)
+        if workers is None or not workers.is_dir():
+            return
+        for path in workers.iterdir():
+            try:
+                task = json.loads(path.read_text())["task"]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            row = self.read(task)
+            if not row or row["status"] not in ("Completed", "Canceled"):
+                continue
+            with self.handoffs.lock(task) as acquired:
+                if acquired:
+                    self.handoffs.path(task).unlink(missing_ok=True)
+                    path.unlink(missing_ok=True)
 
     def report_health(self) -> None:
         command = self.settings.healthcheck_url_command
@@ -464,7 +482,7 @@ class Dispatcher:
                 spec,
                 self.settings.cwd,
                 short_label(row["title"]),
-                self.settings.herdr_workspace,
+                None,
                 row["id"],
                 **destination,
             )
