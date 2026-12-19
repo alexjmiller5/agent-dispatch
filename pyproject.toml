@@ -1,7 +1,7 @@
 [project]
 name = "agent-dispatch"
 version = "0.1.0"
-description = "Opens an agent session in a Herdr tab for each Soma task marked dispatch Requested, driven by an outbound long poll"
+description = "Opens an agent session in a Rex tab for each Soma task marked dispatch Requested, driven by an outbound long poll"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28",

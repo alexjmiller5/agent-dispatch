@@ -9,7 +9,7 @@ import httpx
 from agent_dispatch.config import AgentSpec, Settings
 from agent_dispatch.dispatch import Dispatcher, agent_name
 from agent_dispatch.hub import Hub
-from agent_dispatch.errors import HerdrError
+from agent_dispatch.errors import BackendError
 from agent_dispatch.rex_runtime import RexCodex
 from fakes import SUB, TOKEN, URL, FakeHub
 
@@ -137,7 +137,7 @@ def test_missing_capture_session_is_created_lazily_after_an_uncertain_reply(tmp_
         for _ in range(2):
             try:
                 runtime.resolve_session()
-            except HerdrError as error:
+            except BackendError as error:
                 assert error.code == "not_ready"
             else:
                 raise AssertionError("ambiguous session creation must stay pending")
@@ -165,7 +165,7 @@ def test_duplicate_capture_names_do_not_create_or_launch_anything(tmp_path):
         runtime.identity = lambda: ("codex", "rex")
         try:
             runtime.resolve_session()
-        except HerdrError as error:
+        except BackendError as error:
             assert error.code == "not_ready"
         else:
             raise AssertionError("ambiguous label must stay pending")

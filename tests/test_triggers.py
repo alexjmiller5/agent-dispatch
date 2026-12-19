@@ -168,17 +168,17 @@ def test_scheduled_task_reaches_normal_dispatcher_exactly_once(tmp_path):
     from test_dispatch import dispatcher, run_watch
 
     fake = FakeHub([{"id": "template", "title": "Weekly review", "notes": "Review the week."}])
-    dispatch, herdr, _ = dispatcher(tmp_path, fake)
+    dispatch, backend, _ = dispatcher(tmp_path, fake)
     source = {"type": "schedule", "time": "14:00", "timezone": "UTC"}
     configured = Trigger(source=source, task_template="template")
     rule = Runner("weekly", configured, tmp_path, dispatch.hub, "UTC", 0)
     task = rule.tick(NOW)["task"]
     run_watch(dispatch, fake, iterations=2)
     assert fake.rows[task]["dispatch"] == "Started"
-    assert task in herdr.call("agent prompt")[3]
+    assert task in backend.call("agent prompt")[3]
     assert rule.tick(NOW)["task"] == task
     run_watch(dispatch, fake, iterations=2)
-    assert herdr.verbs().count("agent prompt") == 1
+    assert backend.verbs().count("agent prompt") == 1
 
 
 def test_check_can_be_updated_without_rearming_a_live_incident(rig, monkeypatch):

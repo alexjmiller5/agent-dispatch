@@ -71,8 +71,7 @@ before launching a worker. Existing workers keep the original session recorded
 in their receipt when the configured destination changes.
 A missing or ambiguous pane, unknown native thread creation, or a replaced
 socket holds the request. Keep receipts and verify exact ownership before
-any manual recovery. Historical and uncertain Herdr receipts are never
-automatically relaunched in Rex.
+any manual recovery. Uncertain receipts are never automatically relaunched.
 
 ## Row contract (`tasks`)
 

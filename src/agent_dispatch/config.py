@@ -24,7 +24,7 @@ class CredentialError(Exception):
 
 
 class AgentSpec(BaseModel):
-    """One launchable agent: a Herdr agent kind plus its model and effort."""
+    """One launchable agent: an agent kind plus its model and effort."""
 
     kind: Literal["claude", "codex"]
     model: str | None = None  # None: the agent's own configured default

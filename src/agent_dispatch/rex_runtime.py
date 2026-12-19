@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from websockets.exceptions import WebSocketException
 
 from .handoffs import Handoffs, durable_write
-from .errors import HerdrError
+from .errors import BackendError
 from .rex_codex import ProtocolError, codex_rpc, socket_identity, submit
 
 UNAVAILABLE = (
@@ -75,7 +75,7 @@ class RexCodex:
             receipt = f"rex-session:{self.identity()[1]}:{self.session}"
             with self.receipts.lock(receipt) as acquired:
                 if not acquired:
-                    raise HerdrError("not_ready", "Rex session admission is in progress")
+                    raise BackendError("not_ready", "Rex session admission is in progress")
                 matches = self.matching_sessions(self.session)
                 if not matches and self.receipts.read(receipt) != "delivering":
                     self.receipts.write(receipt, "delivering")
@@ -90,14 +90,14 @@ class RexCodex:
                         pass  # Rediscover by exact label. An uncertain create is never repeated.
                     matches = self.matching_sessions(self.session)
                 if len(matches) != 1:
-                    raise HerdrError("not_ready", "Rex session creation needs reconciliation")
+                    raise BackendError("not_ready", "Rex session creation needs reconciliation")
                 (session,) = matches
                 self.check_session_id(session)
                 if self.receipts.read(receipt) == "delivering":
                     self.receipts.write(receipt, "delivered")
                 return session
         except UNAVAILABLE:
-            raise HerdrError("not_ready", "Rex session is unavailable") from None
+            raise BackendError("not_ready", "Rex session is unavailable") from None
 
     def worker_path(self, name):
         return self.workers / hashlib.sha256(name.encode()).hexdigest()
@@ -148,28 +148,28 @@ class RexCodex:
         try:
             worker = json.loads(path.read_text())
         except FileNotFoundError:
-            raise HerdrError("agent_not_found", name) from None
+            raise BackendError("agent_not_found", name) from None
         except UNAVAILABLE:
-            raise HerdrError("not_ready", "Cannot read the Rex worker receipt") from None
+            raise BackendError("not_ready", "Cannot read the Rex worker receipt") from None
         try:
             self.check_session_id(worker["session"])
             if (task is not None and worker["task"] != task) or tuple(
                 worker["sockets"]
             ) != self.identity():
-                raise HerdrError("not_ready", "Rex worker receipt needs reconciliation")
+                raise BackendError("not_ready", "Rex worker receipt needs reconciliation")
             if not worker.get("block"):
                 if worker.get("kind") == "claude" and not worker.get("launched"):
                     return worker
                 if not worker.get("thread"):
-                    raise HerdrError("not_ready", "Codex thread creation needs reconciliation")
+                    raise BackendError("not_ready", "Codex thread creation needs reconciliation")
                 blocks = self.run_rex("block", "ls", "-s", worker["session"], "--json")["blocks"]
                 matches = [block for block in blocks if block.get("label") == worker["label"]]
                 if len(matches) != 1:
-                    raise HerdrError("not_ready", "No unique match for the pending Rex launch")
+                    raise BackendError("not_ready", "No unique match for the pending Rex launch")
                 self.record_block(path, worker, matches[0]["block_id"])
             return worker
         except UNAVAILABLE:
-            raise HerdrError("not_ready", "Cannot verify the Rex worker receipt") from None
+            raise BackendError("not_ready", "Cannot verify the Rex worker receipt") from None
 
     def reuse(self, name, task, prior_name, prior_task, session):
         """Bind a new delivery receipt to a live, previously dispatched Codex thread."""
@@ -184,23 +184,23 @@ class RexCodex:
                 "active",
             ):
                 return False
-        except (HerdrError, *UNAVAILABLE):
+        except (BackendError, *UNAVAILABLE):
             return False
         durable_write(self.worker_path(name), json.dumps({**worker, "task": task}))
         return True
 
     def start(self, name, spec, cwd, title, workspace, task, *, session=None):
         if spec.kind != "codex" and not self.claude_enabled:
-            raise HerdrError("not_ready", "The Rex pilot only handles Codex")
+            raise BackendError("not_ready", "The Rex pilot only handles Codex")
         if not cwd.is_absolute() or not cwd.is_dir():
-            raise HerdrError("not_ready", "The launch directory is unavailable")
+            raise BackendError("not_ready", "The launch directory is unavailable")
         executable = shutil.which(spec.kind)
         if not executable:
-            raise HerdrError("not_ready", f"{spec.kind} is unavailable")
+            raise BackendError("not_ready", f"{spec.kind} is unavailable")
         try:
             path = self.worker_path(name)
             if path.exists():
-                raise HerdrError("not_ready", "Rex worker already has a launch receipt")
+                raise BackendError("not_ready", "Rex worker already has a launch receipt")
             worker = {
                 "task": task,
                 "session": session or self.resolve_session(),
@@ -267,19 +267,21 @@ class RexCodex:
             self.record_block(path, worker, block)
             return block
         except UNAVAILABLE:
-            raise HerdrError("not_ready", "Rex launch needs reconciliation; do not retry") from None
+            raise BackendError(
+                "not_ready", "Rex launch needs reconciliation; do not retry"
+            ) from None
 
     def ready(self, name):
         worker = self.get(name)
         if worker.get("kind") == "claude" and not worker.get("launched"):
             if not Path(worker["cwd"]).is_dir():
-                raise HerdrError("not_ready", "The launch directory is unavailable")
+                raise BackendError("not_ready", "The launch directory is unavailable")
             try:
                 if self.claude_authenticated(worker["executable"]):
                     return
             except UNAVAILABLE:
                 pass
-            raise HerdrError("auth_pending", "Claude native sign-in is unavailable")
+            raise BackendError("auth_pending", "Claude native sign-in is unavailable")
         try:
             result = self.run_rex(
                 "api",
@@ -298,7 +300,7 @@ class RexCodex:
                 return
         except UNAVAILABLE:
             pass
-        raise HerdrError("not_ready", "The exact Rex block is unavailable")
+        raise BackendError("not_ready", "The exact Rex block is unavailable")
 
     @staticmethod
     def title_guidance(worker):
@@ -339,11 +341,11 @@ class RexCodex:
         except UNAVAILABLE:
             status = "uncertain"
         if status != "accepted":
-            raise HerdrError("delivery_pending", f"Codex delivery is {status}")
+            raise BackendError("delivery_pending", f"Codex delivery is {status}")
 
     def launch_claude(self, name, worker, text, title=""):
         if worker.get("launched"):
-            raise HerdrError("delivery_pending", "Claude launch already attempted")
+            raise BackendError("delivery_pending", "Claude launch already attempted")
         try:
             # Point Claude at the template, keeping the task body out of argv and Rex's block
             # command. The title gets its own line so the user can spot the task in the pane.
@@ -383,8 +385,8 @@ class RexCodex:
             (block,) = created["block_ids"]
             self.record_block(path, worker, block)
         except UNAVAILABLE:
-            raise HerdrError("delivery_pending", "Claude launch needs reconciliation") from None
-        raise HerdrError("delivery_pending", "Waiting for Claude to accept its initial prompt")
+            raise BackendError("delivery_pending", "Claude launch needs reconciliation") from None
+        raise BackendError("delivery_pending", "Waiting for Claude to accept its initial prompt")
 
     def claude_accepted(self, worker):
         if not worker.get("launched"):
@@ -419,7 +421,7 @@ class RexCodex:
                 submit(self.call_codex, self.receipts, task, worker["thread"])["status"]
                 == "accepted"
             )
-        except (HerdrError, *UNAVAILABLE):
+        except (BackendError, *UNAVAILABLE):
             return False
 
     def close(self, block):

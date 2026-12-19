@@ -44,7 +44,7 @@
 
 **Interfaces:** optional `Dispatcher.calendar` and clock injection for deterministic integration tests; `due_candidates()` for read-only preview; existing handle/deliver/mark lifecycle for both explicit and automatic intent.
 
-- [x] Write failing fake-hub-to-fake-Herdr tests for 04:59/05:00, timestamps, overdue recovery, activation cutoff, AI-only eligibility, histories and all holds.
+- [x] Write failing fake-hub-to-fake-backend tests for 04:59/05:00, timestamps, overdue recovery, activation cutoff, AI-only eligibility, histories and all holds.
 - [x] Run tests and observe missing automatic dispatch.
 - [x] Implement disabled-by-default settings and automatic eligibility, preserving explicit requests and receipt recovery after status edits.
 - [x] Add due-preview CLI without task writes or agent launches.

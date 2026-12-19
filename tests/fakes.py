@@ -1,14 +1,12 @@
 """In-process fakes: the Soma hub routes the job uses (durable-pull-v1, projected
-pull, revision-checked patch) and the Herdr CLI."""
+pull, revision-checked patch) and a scripted agent backend."""
 
 import json
 from datetime import UTC, datetime, timedelta
 
 import httpx
 
-import subprocess
-
-from agent_dispatch.errors import HerdrError
+from agent_dispatch.errors import BackendError
 from agent_dispatch.triggers import POLICY_REF
 
 SUB = "1d6f0a52-8c1e-4b0e-9a57-3e2f4c6b7d80"
@@ -161,29 +159,8 @@ class FakeHub:
 
 
 # The dispatcher contract (get/start/ready/prompt/enter/close) expressed as
-# Herdr CLI calls, so the fake below can script each step.
-class Herdr:
-    def __init__(self, executable: str, session: str):
-        self.base = [executable, "--session", session]
-
-    def __call__(self, *args: str):
-        try:
-            result = subprocess.run(
-                [*self.base, *args], capture_output=True, text=True, timeout=180, check=False
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise HerdrError("unavailable", f"{type(error).__name__}: {error}") from None
-        if result.returncode:
-            text = (result.stderr or result.stdout).strip()
-            try:
-                error = json.loads(text)["error"]
-                raise HerdrError(error["code"], error["message"])
-            except (ValueError, KeyError, TypeError):
-                raise HerdrError("failed", text[:300]) from None
-        if args[:2] == ("agent", "read"):
-            return result.stdout
-        return json.loads(result.stdout) if result.stdout.strip() else {}
-
+# scripted 'group verb' calls, so the fake below can record and fail each step.
+class ScriptedBackend:
     def get(self, name, task):
         return self("agent", "get", name)
 
@@ -215,7 +192,7 @@ class Herdr:
                 "--",
                 *spec.args(),
             )
-        except HerdrError:
+        except BackendError:
             self.close(tab)
             raise
         return tab
@@ -232,12 +209,12 @@ class Herdr:
     def close(self, tab):
         try:
             self("tab", "close", tab)
-        except HerdrError:
+        except BackendError:
             pass
 
 
-class FakeHerdr(Herdr):
-    """Records every herdr call; `fail` maps 'group verb' to the error it raises."""
+class FakeBackend(ScriptedBackend):
+    """Records every backend call; `fail` maps 'group verb' to the error it raises."""
 
     def __init__(self, agents=None, fail=None, hooks=None):
         self.calls: list[tuple] = []
@@ -263,7 +240,7 @@ class FakeHerdr(Herdr):
             }
         if verb == "agent get":
             if args[2] not in self.agents:
-                raise HerdrError("agent_not_found", args[2])
+                raise BackendError("agent_not_found", args[2])
             return {"result": {"agent": {"name": args[2], "pane_id": self.agents[args[2]]}}}
         if verb == "agent start":
             self.agents[args[2]] = args[args.index("--pane") + 1]

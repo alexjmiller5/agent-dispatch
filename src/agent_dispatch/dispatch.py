@@ -1,6 +1,6 @@
 """One task in, one agent session out.
 
-A tasks row with dispatch = Requested gets a new Herdr tab, an agent started
+A tasks row with dispatch = Requested gets a new Rex tab, an agent started
 bare, then the filled prompt; the row moves to Started. Anything that stops
 that moves it to Failed with the reason appended to notes. Rows are the truth:
 every decision re-reads the row, so redelivered events and restarts are safe.
@@ -20,7 +20,7 @@ import structlog
 from . import accounts
 from .accounts import parse_quota  # noqa: F401 - re-exported for callers
 from .config import AgentSpec, Settings
-from .errors import HerdrError
+from .errors import BackendError
 from .handoffs import Handoffs
 from .hub import Hub, HubError, RevisionConflict
 from .rex_runtime import RexCodex
@@ -61,13 +61,12 @@ STOPWORDS |= {"from", "by", "into", "about", "is", "it", "be"}
 
 
 def agent_name(task_id: str) -> str:
-    """Herdr agent names are unique per machine: one per task, so a relaunch adopts."""
+    """Agent names are unique per machine: one per task, so a relaunch adopts."""
     return f"task-{task_id[:16]}"
 
 
 def short_label(title: str) -> str:
-    """A 2-3 word tab label from the title (ponytail: stopword heuristic; Herdr's
-    auto-title retitles the tab from the session anyway)."""
+    """A 2-3 word tab label from the title (ponytail: stopword heuristic)."""
     words = [w.strip(".,:;!?()[]\"'") for w in (title or "").split()]
     words = [w for w in words if w]
     kept = [w for w in words if w.lower() not in STOPWORDS] or words
@@ -105,8 +104,8 @@ QUOTA_WAIT_ALERT = timedelta(minutes=30)
 
 
 class Dispatcher:
-    def __init__(self, hub: Hub, settings: Settings, herdr, quota, *, clock=None, calendar=None):
-        self.hub, self.settings, self.herdr, self.quota = hub, settings, herdr, quota
+    def __init__(self, hub: Hub, settings: Settings, backend, quota, *, clock=None, calendar=None):
+        self.hub, self.settings, self.backend, self.quota = hub, settings, backend, quota
         self.handoffs = Handoffs(settings.state_dir)
         self.clock = clock or (lambda: datetime.now(UTC))
         self.calendar = calendar or LocationCalendar(
@@ -136,7 +135,7 @@ class Dispatcher:
 
     def prune_receipts(self) -> None:
         """Receipts only guard open work against a second launch; drop them once closed."""
-        workers = getattr(self.herdr, "workers", None)
+        workers = getattr(self.backend, "workers", None)
         if workers is None or not workers.is_dir():
             return
         for path in workers.iterdir():
@@ -284,7 +283,7 @@ class Dispatcher:
             return
         phase = receipt["phase"] if receipt else None
         if phase == "delivering":
-            if isinstance(self.herdr, RexCodex) and self.herdr.delivery_accepted(
+            if isinstance(self.backend, RexCodex) and self.backend.delivery_accepted(
                 agent_name(task), task
             ):
                 self.handoffs.write(task, "delivered")
@@ -305,22 +304,24 @@ class Dispatcher:
             return
         name = agent_name(task)
         try:
-            self.herdr.get(name, task)
-            if phase is None and isinstance(self.herdr, RexCodex):
+            self.backend.get(name, task)
+            if phase is None and isinstance(self.backend, RexCodex):
                 return
             if phase == "blank" and not self.deliver(name, row):
                 return
             log.info("adopting existing agent", task=task, agent=name)
             return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
-        except HerdrError as error:
+        except BackendError as error:
             if self.handoffs.read(task) == "delivering":
                 return
             if error.code in ("auth_pending", "not_ready"):
                 return
-            if error.code == "agent_not_found" and phase and isinstance(self.herdr, RexCodex):
+            if error.code == "agent_not_found" and phase and isinstance(self.backend, RexCodex):
                 return
             if error.code != "agent_not_found":
-                return self.fail(task, f"Herdr is unavailable: {error}", automatic=automatic)
+                return self.fail(
+                    task, f"The agent runtime is unavailable: {error}", automatic=automatic
+                )
         disk = self.disk_context(task)
         title = row["title"] or ""
         spec, why = self.choose(title, prefer_codex=True) if disk else self.choose(title)
@@ -338,7 +339,7 @@ class Dispatcher:
                 name, spec, row, previous=disk.get("workers") or [disk.get("previous_task")]
             ):
                 return
-        except HerdrError as error:
+        except BackendError as error:
             if error.code in ("auth_pending", "not_ready"):
                 log.info("capture queued", task=task, reason=str(error))
                 return
@@ -446,7 +447,7 @@ class Dispatcher:
             return False
 
     def disk_context(self, task: str) -> dict:
-        if isinstance(self.herdr, RexCodex):
+        if isinstance(self.backend, RexCodex):
             for path in (self.settings.state_dir / "triggers").glob("*.json"):
                 try:
                     state = json.loads(path.read_text())
@@ -484,16 +485,18 @@ class Dispatcher:
     def launch(self, name: str, spec: AgentSpec, row: dict, *, previous=None) -> bool:
         # Session admission can fail safely before there is a worker to reconcile.
         destination = (
-            {"session": self.herdr.resolve_session()} if isinstance(self.herdr, RexCodex) else {}
+            {"session": self.backend.resolve_session()}
+            if isinstance(self.backend, RexCodex)
+            else {}
         )
         self.handoffs.write(row["id"], "blank", automatic=self.automatic(row))
         reused = spec.kind == "codex" and any(
-            self.herdr.reuse(name, row["id"], agent_name(prior), prior, destination["session"])
+            self.backend.reuse(name, row["id"], agent_name(prior), prior, destination["session"])
             for prior in previous or ()
             if prior and prior != row["id"]
         )
         if not reused:
-            tab = self.herdr.start(
+            tab = self.backend.start(
                 name,
                 spec,
                 self.settings.cwd,
@@ -504,16 +507,16 @@ class Dispatcher:
             )
         try:
             return self.deliver(name, row)
-        except HerdrError:
+        except BackendError:
             if self.handoffs.read(row["id"]) == "delivering":
                 # The prompt may have reached the agent. Never close it or resend.
                 return False
             if not reused:
-                self.herdr.close(tab)
+                self.backend.close(tab)
             raise
 
     def deliver(self, name: str, row: dict) -> bool:
-        self.herdr.ready(name)
+        self.backend.ready(name)
         if self.automatic(row):
             try:
                 if self.calendar.zone(self.clock(), fresh=True) is None:
@@ -540,8 +543,8 @@ class Dispatcher:
             return False
         self.handoffs.write(row["id"], "delivering")
         try:
-            self.herdr.prompt(name, text, title=current["title"] or "")
-        except HerdrError as error:
+            self.backend.prompt(name, text, title=current["title"] or "")
+        except BackendError as error:
             if error.code != "agent_prompt_stalled":
                 raise
             current = self.read(row["id"])
@@ -554,7 +557,7 @@ class Dispatcher:
             checked = self.read(row["id"])
             if not checked or any(checked[k] != current[k] for k in ("updated_at", "hub_at")):
                 return False
-            self.herdr.enter(name)  # never resend the text
+            self.backend.enter(name)  # never resend the text
         self.handoffs.write(row["id"], "delivered")
         return True
 

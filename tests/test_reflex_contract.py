@@ -53,11 +53,11 @@ def test_real_reflex_occurrence_waits_for_due_and_dependency(tmp_path, monkeypat
             return clock[0].astimezone(tz)
 
     monkeypatch.setattr(consumer, "datetime", Frozen)
-    d, herdr, _ = dispatcher(tmp_path, fake)
+    d, backend, _ = dispatcher(tmp_path, fake)
     d.reconcile()
     assert parent["dispatch"] == "Started"
     assert child["dispatch"] == "Requested"
-    assert herdr.verbs().count("tab create") == 1
+    assert backend.verbs().count("tab create") == 1
     clock[0] = datetime(2026, 1, 8, 12, tzinfo=UTC)
     d.reconcile()
     assert child["dispatch"] == "Requested"
@@ -65,4 +65,4 @@ def test_real_reflex_occurrence_waits_for_due_and_dependency(tmp_path, monkeypat
     d.reconcile()
     d.reconcile()
     assert child["dispatch"] == "Started"
-    assert herdr.verbs().count("tab create") == 2
+    assert backend.verbs().count("tab create") == 2

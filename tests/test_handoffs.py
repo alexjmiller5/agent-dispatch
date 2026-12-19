@@ -8,7 +8,7 @@ import pytest
 
 from agent_dispatch import handoffs
 from agent_dispatch.handoffs import Handoffs
-from fakes import FakeHub, FakeHerdr
+from fakes import FakeHub, FakeBackend
 from test_dispatch import TASK, dispatcher
 
 
@@ -50,8 +50,8 @@ def test_uncertain_receipt_directory_sync_failure_blocks_prompt_and_retry(
 ):
     fake = FakeHub()
     fake.request(TASK)
-    herdr = FakeHerdr()
-    d, _, _ = dispatcher(tmp_path, fake, herdr=herdr)
+    backend = FakeBackend()
+    d, _, _ = dispatcher(tmp_path, fake, backend=backend)
     sync = os.fsync
 
     def fsync(fd):
@@ -62,12 +62,12 @@ def test_uncertain_receipt_directory_sync_failure_blocks_prompt_and_retry(
     monkeypatch.setattr(handoffs.os, "fsync", fsync)
     with pytest.raises(OSError):
         d.reconcile()
-    assert "agent prompt" not in herdr.verbs()
+    assert "agent prompt" not in backend.verbs()
     assert fake.rows[TASK]["dispatch"] == "Requested" and not fake.patches
     monkeypatch.setattr(handoffs.os, "fsync", sync)
-    resumed, _, _ = dispatcher(tmp_path, fake, herdr=herdr)
+    resumed, _, _ = dispatcher(tmp_path, fake, backend=backend)
     resumed.reconcile()
-    assert "agent prompt" not in herdr.verbs()
+    assert "agent prompt" not in backend.verbs()
     assert fake.rows[TASK]["dispatch"] == "Requested"
 
 
@@ -133,7 +133,7 @@ def test_directory_descriptor_closes_after_sync_failure(tmp_path, monkeypatch):
 def test_namespace_sync_failure_prevents_even_blank_agent_creation(tmp_path, monkeypatch):
     fake = FakeHub()
     fake.request(TASK)
-    d, herdr, _ = dispatcher(tmp_path, fake)
+    d, backend, _ = dispatcher(tmp_path, fake)
     sync = os.fsync
 
     def fsync(fd):
@@ -144,4 +144,4 @@ def test_namespace_sync_failure_prevents_even_blank_agent_creation(tmp_path, mon
     monkeypatch.setattr(handoffs.os, "fsync", fsync)
     with pytest.raises(OSError):
         d.reconcile()
-    assert "tab create" not in herdr.verbs() and fake.patches == []
+    assert "tab create" not in backend.verbs() and fake.patches == []

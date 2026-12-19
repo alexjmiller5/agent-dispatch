@@ -7,9 +7,9 @@ import pytest
 from pydantic import ValidationError
 
 from agent_dispatch.dispatch import Dispatcher
-from agent_dispatch.errors import HerdrError
+from agent_dispatch.errors import BackendError
 from agent_dispatch.hub import HubError
-from fakes import FakeHerdr, FakeHub
+from fakes import FakeBackend, FakeHub
 from test_dispatch import TASK, Quota, hub_for, settings
 
 
@@ -27,10 +27,10 @@ def setup(tmp_path, now="2026-12-01T10:00:00+00:00", **row):
     fake = FakeHub([{"id": TASK, "due_date": "2026-12-01", **row}])
     clock = [datetime.fromisoformat(now)]
     cal = Calendar()
-    herdr = FakeHerdr()
+    backend = FakeBackend()
     s = settings(tmp_path, due_tasks_enabled=True, due_tasks_since="2026-12-01")
-    d = Dispatcher(hub_for(fake), s, herdr, Quota(), clock=lambda: clock[0], calendar=cal)
-    return d, fake, herdr, clock, cal
+    d = Dispatcher(hub_for(fake), s, backend, Quota(), clock=lambda: clock[0], calendar=cal)
+    return d, fake, backend, clock, cal
 
 
 def test_five_am_boundary_and_restart_never_launch_twice(tmp_path):
@@ -103,7 +103,7 @@ def test_feature_requires_explicit_activation_floor_and_defaults_off(tmp_path):
     with pytest.raises(ValidationError):
         settings(tmp_path, due_tasks_enabled=True)
     f = FakeHub([{"id": TASK, "due_date": "2000-01-01"}])
-    h = FakeHerdr()
+    h = FakeBackend()
     Dispatcher(hub_for(f), settings(tmp_path), h, Quota()).reconcile()
     assert not h.calls and not f.patches
 
@@ -140,7 +140,7 @@ def test_agent_starting_task_during_prompt_still_settles_delivery(tmp_path):
 
 def test_uncertain_delivery_never_replays(tmp_path):
     d, f, h, clock, cal = setup(tmp_path)
-    h.fail["agent prompt"] = HerdrError("unknown", "ack lost")
+    h.fail["agent prompt"] = BackendError("unknown", "ack lost")
     d.reconcile()
     h.fail.clear()
     Dispatcher(d.hub, d.settings, h, Quota(), clock=lambda: clock[0], calendar=cal).reconcile()
@@ -284,7 +284,7 @@ def test_explicit_dispatch_withdrawn_during_prompt_stays_withdrawn_even_after_re
 def test_startup_failure_does_not_overwrite_new_human_lane(tmp_path):
     d, f, h, _, _ = setup(tmp_path)
     h.hooks["agent wait"] = lambda: f.edit(TASK, lane="Me", status="In Progress")
-    h.fail["agent wait"] = HerdrError("timeout", "timeout")
+    h.fail["agent wait"] = BackendError("timeout", "timeout")
     d.reconcile()
     assert f.rows[TASK]["dispatch"] is None
 
@@ -346,7 +346,7 @@ def test_extreme_due_timestamp_holds_one_task_instead_of_aborting_pass(tmp_path)
 
 def test_stalled_enter_rechecks_revision_after_dependency_or_location_reads(tmp_path, monkeypatch):
     d, f, h, _, _ = setup(tmp_path)
-    h.fail["agent prompt"] = HerdrError("agent_prompt_stalled", "staged")
+    h.fail["agent prompt"] = BackendError("agent_prompt_stalled", "staged")
     eligible = d.eligible
 
     def raced(row):

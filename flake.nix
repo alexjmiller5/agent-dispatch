@@ -1,5 +1,5 @@
 {
-  description = "Agent Dispatch: opens an agent session in a Herdr tab for each Soma task marked dispatch Requested (always-on Mac, outbound long poll)";
+  description = "Agent Dispatch: opens an agent session in a Rex tab for each Soma task marked dispatch Requested (always-on Mac, outbound long poll)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -46,8 +46,8 @@
     in
     {
       # The job as a self-contained venv in the store - the Mac runs THIS (via
-      # the darwin module), never a repo checkout. herdr and quota-axi are NOT
-      # bundled: they must be the user's own installs (the running Herdr server's
+      # the darwin module), never a repo checkout. rex and quota-axi are NOT
+      # bundled: they must be the user's own installs (the running Rex server's
       # client, the agents' quota), found on the daemon's PATH.
       packages = forAllSystems (pkgs: rec {
         agent-dispatch = (mkPythonSet pkgs).mkVirtualEnv "agent-dispatch-env" workspace.deps.default;
