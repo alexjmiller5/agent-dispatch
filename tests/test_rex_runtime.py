@@ -320,6 +320,7 @@ def test_claude_dispatch_uses_one_native_bootstrap_and_waits_for_native_receipt(
         )
         + "\n"
     )
+    runtime.identity = lambda: ("rebuilt", "rex")  # a rebuild must not hide the transcript
     dispatcher.handle(fake.rows[TASK])
     assert fake.rows[TASK]["dispatch"] == "Started"
     assert native.started == 0
@@ -478,3 +479,24 @@ def test_automatic_delivery_settles_after_the_agent_starts_the_task(tmp_path):
     assert fake.rows[TASK]["dispatch"] == "Started"
     assert dispatcher.handoffs.record(TASK)["settled"] is True
     assert native.started == 1 and native.queue == []
+
+
+def test_claude_sign_in_lapse_after_receipt_relaunches_once(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    runtime.claude_home = tmp_path / "claude"
+    runtime.claude_enabled = True
+    dispatcher.choose = lambda _: (AgentSpec(kind="claude"), "fixture")
+
+    # Signed in for the pre-check, signed out by the time the prompt runs.
+    def lapsed(_):
+        return dispatcher.handoffs.read(TASK) != "delivering"
+
+    with patch.object(runtime, "claude_authenticated", side_effect=lapsed):
+        dispatcher.handle(fake.rows[TASK])
+    assert dispatcher.handoffs.read(TASK) == "delivering"
+    assert not any(call.args[0] == "run" for call in runtime.run_rex.call_args_list)
+    with patch.object(runtime, "claude_authenticated", return_value=True):
+        dispatcher.handle(fake.rows[TASK])
+        dispatcher.handle(fake.rows[TASK])
+    assert sum(call.args[0] == "run" for call in runtime.run_rex.call_args_list) == 1
+    assert runtime.get(agent_name(TASK), TASK)["launched"] is True

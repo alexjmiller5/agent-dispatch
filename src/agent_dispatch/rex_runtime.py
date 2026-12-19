@@ -412,11 +412,26 @@ class RexCodex:
                     return True
         return False
 
+    def claude_worker(self, name, task):
+        # The transcript alone proves a Claude delivery, so no socket-identity check here.
+        try:
+            worker = json.loads(self.worker_path(name).read_text())
+        except UNAVAILABLE:
+            return None
+        if worker.get("task") == task and worker.get("kind") == "claude":
+            return worker
+        return None
+
+    def never_sent(self, name, task):
+        """A Claude worker is marked launched before Rex runs it; unmarked means unsent."""
+        worker = self.claude_worker(name, task)
+        return bool(worker) and not worker.get("launched")
+
     def delivery_accepted(self, name, task):
+        if worker := self.claude_worker(name, task):
+            return self.claude_accepted(worker)
         try:
             worker = self.get(name, task)
-            if worker.get("kind") == "claude":
-                return self.claude_accepted(worker)
             return (
                 submit(self.call_codex, self.receipts, task, worker["thread"])["status"]
                 == "accepted"

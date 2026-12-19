@@ -289,11 +289,17 @@ class Dispatcher:
                 self.handoffs.write(task, "delivered")
                 log.info("dispatched", task=task, agent=agent_name(task), why="delivery accepted")
                 return self.mark(task, {"dispatch": "Started"}, automatic=automatic)
-            if row["status"] not in ("Completed", "Canceled"):  # closed: nothing to reconcile
-                log.warning(
-                    "uncertain prompt delivery; operator reconciliation required", task=task
-                )
-            return
+            if isinstance(self.backend, RexCodex) and self.backend.never_sent(
+                agent_name(task), task
+            ):
+                self.handoffs.write(task, "blank")
+                phase = "blank"
+            else:
+                if row["status"] not in ("Completed", "Canceled"):  # closed: nothing to reconcile
+                    log.warning(
+                        "uncertain prompt delivery; operator reconciliation required", task=task
+                    )
+                return
         if automatic:
             if row.get("lane") != "AI" or row.get("status") != "To Do":
                 return
