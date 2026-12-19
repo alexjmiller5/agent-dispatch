@@ -439,3 +439,42 @@ def test_receipts_are_pruned_only_once_their_task_is_closed(tmp_path):
     fake.edit(TASK, status="Completed")
     dispatcher.prune_receipts()
     assert not worker.exists() and not receipt.exists()
+
+
+def test_automatic_delivery_settles_after_the_agent_starts_the_task(tmp_path):
+    from datetime import datetime
+
+    from test_due_dispatch import Calendar
+
+    fake, native, runtime, _ = setup(tmp_path)
+    fake.rows[TASK].update(dispatch=None, due_date="2026-12-01")
+    settings = Settings(
+        hub_url=URL,
+        subscription_id=SUB,
+        state_dir=tmp_path,
+        cwd=tmp_path,
+        due_tasks_enabled=True,
+        due_tasks_since="2026-12-01",
+    )
+    now = datetime.fromisoformat("2026-12-01T12:00:00+00:00")
+    hub = Hub(URL, lambda: TOKEN, httpx.Client(transport=httpx.MockTransport(fake)))
+    dispatcher = Dispatcher(
+        hub,
+        settings,
+        runtime,
+        lambda: {"codex": 100, "claude": 100},
+        clock=lambda: now,
+        calendar=Calendar(),
+    )
+    dispatcher.reconcile()
+    assert dispatcher.handoffs.read(TASK) == "delivering"
+    queued = native.queue.pop()
+    native.turns.append(
+        {"id": "t1", "items": [{"type": "userMessage", "clientId": queued["clientUserMessageId"]}]}
+    )
+    # The agent's first write takes the row out of the due-task scan.
+    fake.edit(TASK, status="In Progress", agent_sessions="cd ~ && codex resume x")
+    dispatcher.reconcile()
+    assert fake.rows[TASK]["dispatch"] == "Started"
+    assert dispatcher.handoffs.record(TASK)["settled"] is True
+    assert native.started == 1 and native.queue == []

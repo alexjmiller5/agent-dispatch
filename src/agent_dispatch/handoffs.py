@@ -71,7 +71,8 @@ class Handoffs:
                 if path != self.path(task):
                     raise ValueError("Invalid retained task identity")
                 record = self.record(task)
-                if record["automatic"] and not record["settled"] and record["phase"] == "delivered":
+                # A delivering receipt stays pending after its agent starts the task.
+                if record["automatic"] and not record["settled"] and record["phase"] != "blank":
                     yield task
 
     @contextmanager
