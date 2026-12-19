@@ -92,6 +92,7 @@ let
   };
 in
 {
+  imports = [ ./manual-steps.nix ];
   options.services.agent-dispatch = {
     enable = lib.mkEnableOption "opening an agent session in Rex for each Soma task marked dispatch Requested";
 
