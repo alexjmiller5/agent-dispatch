@@ -101,6 +101,9 @@ def _alias_pattern(alias: str) -> re.Pattern:
     return re.compile(rf"(?<![\w.]){words}(?![\w.])", re.IGNORECASE)
 
 
+QUOTA_WAIT_ALERT = timedelta(minutes=30)
+
+
 class Dispatcher:
     def __init__(self, hub: Hub, settings: Settings, herdr, quota, *, clock=None, calendar=None):
         self.hub, self.settings, self.herdr, self.quota = hub, settings, herdr, quota
@@ -110,6 +113,8 @@ class Dispatcher:
             hub, settings.location_stream, settings.state_dir / "location.json"
         )
         self.location_retry_at = None
+        # shortcut: in memory, so a daemon restart restarts the wait clock.
+        self.quota_held: dict[str, tuple[datetime, str]] = {}
 
     # --- entry points ---------------------------------------------------------
 
@@ -166,6 +171,10 @@ class Dispatcher:
             and row["lane"] != "Me"
             for row in rows
         )
+        requested = {row["id"] for row in self.hub.rows(TABLE, ["id"], {"dispatch": "Requested"})}
+        self.quota_held = {t: v for t, v in self.quota_held.items() if t in requested}
+        cutoff = self.clock() - QUOTA_WAIT_ALERT
+        waiting = [why for since, why in self.quota_held.values() if since <= cutoff]
         try:
             url = (
                 subprocess.check_output(command, text=True, timeout=8, stderr=subprocess.DEVNULL)
@@ -175,11 +184,17 @@ class Dispatcher:
             parts = urlsplit(url)
             if parts.scheme != "https" or not parts.hostname or parts.query or parts.fragment:
                 raise ValueError("Healthcheck requires a base HTTPS ping URL")
-            if failures:
+            if failures or waiting:
                 url += "/fail"
             message = (
                 f"Open dispatch failures: {failures}." if failures else "No open dispatch failures."
             )
+            if waiting:
+                message = (
+                    f"Open dispatch failures: {failures}. Waiting over"
+                    f" {QUOTA_WAIT_ALERT.seconds // 60} minutes for agent quota:"
+                    f" {len(waiting)} ({waiting[-1]})."
+                )
             httpx.post(url, content=message, timeout=8).raise_for_status()
         except (OSError, ValueError, subprocess.SubprocessError, httpx.HTTPError) as error:
             # The exception text can contain the credential-bearing URL.
@@ -312,6 +327,7 @@ class Dispatcher:
         if spec is None:
             # No account has usage: the request waits for the next pass.
             log.info("capture queued", task=task, reason=why)
+            self.quota_held.setdefault(task, (self.clock(), why))
             return
         # Quota selection can take time; honor edits made while it ran.
         row = self.read(task)

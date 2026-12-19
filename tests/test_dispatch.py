@@ -850,3 +850,50 @@ def test_uncertain_delivery_on_a_closed_task_stays_quiet(tmp_path):
         d.handle(fake.rows[TASK])
     assert not [e for e in logs if "reconciliation" in e["event"]]
     assert herdr.calls == []
+
+
+def test_healthcheck_fails_while_a_request_waits_too_long_for_quota(tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    fake = FakeHub()
+    fake.request(TASK)
+    requests = []
+    monkeypatch.setattr(
+        "agent_dispatch.dispatch.subprocess.check_output",
+        lambda argv, **kwargs: "https://monitor.example/check\n",
+    )
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, **kwargs: (
+            requests.append((url, kwargs["content"]))
+            or httpx.Response(200, request=httpx.Request("POST", url))
+        ),
+    )
+    now = [datetime(2026, 12, 19, 1, 0, tzinfo=UTC)]
+    quota = Quota(claude=None, codex=0.0)
+    d = Dispatcher(
+        hub_for(fake),
+        settings(tmp_path, healthcheck_url_command=["read-url"]),
+        FakeHerdr(),
+        quota,
+        clock=lambda: now[0],
+    )
+    d.reconcile()
+    d.report_health()
+    now[0] += timedelta(minutes=31)
+    d.reconcile()
+    d.report_health()
+    quota.left = {"claude": 80.0, "codex": 0.0}
+    d.reconcile()
+    d.report_health()
+
+    assert requests == [
+        ("https://monitor.example/check", "No open dispatch failures."),
+        (
+            "https://monitor.example/check/fail",
+            "Open dispatch failures: 0. Waiting over 30 minutes for agent quota: 1"
+            " (no agent quota left (claude not measured, codex 0%; minimum 1%)).",
+        ),
+        ("https://monitor.example/check", "No open dispatch failures."),
+    ]

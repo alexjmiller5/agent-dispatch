@@ -84,7 +84,8 @@ agent choice, install and service setup.
 - **Outcomes live on the row** (`dispatch`, a `notes` line), not only the log.
   Configured failure notifications run after a successful Failed patch and
   contain the task ID only. Notification errors leave the task state intact.
-  The optional healthcheck reports only the count of open Failed dispatches.
+  The optional healthcheck reports only the count of open Failed dispatches
+  and of requests held over 30 minutes for quota (with the hold reason).
   Configure a separate check with a credential scoped to just that check.
 - The app names no secret store and no machine path; the consumer's config
   supplies hub URL, subscription id, credential command, Rex session.

@@ -430,7 +430,8 @@ For grouped incident emails and missed-heartbeat alerts, configure
 dedicated Healthchecks-compatible HTTPS ping URL. The watch loop reports
 health about once a minute after it reconciles the queue. Open failed
 dispatches and retries awaiting agent acknowledgement send a failure ping
-with a count. A healthy pass sends a success
+with a count, as does a request held over 30 minutes because no agent
+account has usage left. A healthy pass sends a success
 ping. Alert delivery and grouping are managed by the monitor. Configure its
 timeout to allow for the time a surge of requests can spend starting agents.
 
