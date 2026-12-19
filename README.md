@@ -424,6 +424,12 @@ task ID from stdin. Capture text, task titles and error details stay in Soma.
 A command that reports an error or exceeds 45 seconds is logged. The Failed
 task remains available for review and retry.
 
+Configure `AGENT_DISPATCH_REPLICA_SYNC_COMMAND` as a JSON argv array (Nix:
+`services.agent-dispatch.replicaSyncCommand`, for example `["soma" "sync"]`)
+when agents read tasks from a local replica. It runs right before each prompt,
+so a row created on the hub moments earlier is already local when the agent
+looks it up. A failure or a run over 60 seconds is logged and delivery goes on.
+
 For grouped incident emails and missed-heartbeat alerts, configure
 `AGENT_DISPATCH_HEALTHCHECK_URL_COMMAND` (Nix:
 `services.agent-dispatch.healthcheckUrlCommand`). The command returns a

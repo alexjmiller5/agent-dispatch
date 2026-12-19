@@ -534,6 +534,7 @@ class Dispatcher:
                 f"Latest reading: {disk['reading']['free_bytes']} bytes free. "
                 "Recheck free space now. Continue safe cleanup toward recovery. Follow the task notes for the background watch and reuse this thread."
             )
+        self.sync_replica(row["id"])
         latest = self.read(row["id"])
         if not latest or any(latest[k] != current[k] for k in ("updated_at", "hub_at")):
             return False
@@ -556,6 +557,18 @@ class Dispatcher:
             self.herdr.enter(name)  # never resend the text
         self.handoffs.write(row["id"], "delivered")
         return True
+
+    def sync_replica(self, task: str) -> None:
+        # Best effort: a stale replica only delays the agent, never the dispatch.
+        command = self.settings.replica_sync_command
+        if not command:
+            return
+        try:
+            subprocess.run(
+                command, check=True, timeout=60, capture_output=True, stdin=subprocess.DEVNULL
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            log.warning("replica sync failed", task=task, error=str(error))
 
     def prompt(self) -> str:
         try:

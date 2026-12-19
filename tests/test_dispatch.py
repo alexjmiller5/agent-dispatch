@@ -84,6 +84,34 @@ def test_requested_task_gets_a_claude_agent_tab_and_is_marked_started(tmp_path):
     assert fake.acks == ["d1"]
 
 
+def test_replica_sync_runs_before_the_prompt(tmp_path):
+    marker = tmp_path / "synced"
+    fake = FakeHub()
+    fake.request(TASK, title="Compare standing desks for the office")
+    herdr = FakeHerdr()
+    seen = []
+    real_prompt = herdr.prompt
+    herdr.prompt = lambda name, text, title="": (
+        seen.append(marker.exists()),
+        real_prompt(name, text),
+    )
+    d, _, _ = dispatcher(
+        tmp_path, fake, herdr=herdr, replica_sync_command=["/usr/bin/touch", str(marker)]
+    )
+    run_watch(d, fake, iterations=2)
+    assert seen == [True]
+    assert fake.rows[TASK]["dispatch"] == "Started"
+
+
+def test_a_failing_replica_sync_still_delivers(tmp_path):
+    fake = FakeHub()
+    fake.request(TASK, title="Compare standing desks for the office")
+    d, herdr, _ = dispatcher(tmp_path, fake, replica_sync_command=["/usr/bin/false"])
+    run_watch(d, fake, iterations=2)
+    assert "agent prompt" in herdr.verbs()
+    assert fake.rows[TASK]["dispatch"] == "Started"
+
+
 def test_default_prompt_names_the_task_and_the_rules():
     for needle in ("{task_id}", "{title}", "soma", "agent_sessions", "Never close your own tab"):
         assert needle in DEFAULT_PROMPT

@@ -42,6 +42,9 @@ let
   // lib.optionalAttrs (cfg.failureNotificationCommand != [ ]) {
     AGENT_DISPATCH_FAILURE_NOTIFICATION_COMMAND = builtins.toJSON cfg.failureNotificationCommand;
   }
+  // lib.optionalAttrs (cfg.replicaSyncCommand != [ ]) {
+    AGENT_DISPATCH_REPLICA_SYNC_COMMAND = builtins.toJSON cfg.replicaSyncCommand;
+  }
   // lib.optionalAttrs (cfg.healthcheckUrlCommand != [ ]) {
     AGENT_DISPATCH_HEALTHCHECK_URL_COMMAND = builtins.toJSON cfg.healthcheckUrlCommand;
   }
@@ -133,6 +136,13 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Optional notification command reading a task reference from stdin after a confirmed dispatch failure.";
+    };
+
+    replicaSyncCommand = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "soma" "sync" ];
+      description = "Optional command run before each prompt so the agent's local data replica already holds the dispatched row. Failures are logged and delivery continues.";
     };
 
     healthcheckUrlCommand = lib.mkOption {
