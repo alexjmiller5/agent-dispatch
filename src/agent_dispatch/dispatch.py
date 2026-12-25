@@ -538,19 +538,21 @@ class Dispatcher:
             .replace("{task_id}", current["id"])
             .replace("{title}", current["title"] or "")
         )
+        extra = ""
         if disk := self.disk_context(row["id"]):
-            text += (
+            extra = (
                 f"\nDisk threshold {disk['level_bytes']} bytes reached. "
                 f"Latest reading: {disk['reading']['free_bytes']} bytes free. "
                 "Recheck free space now. Continue safe cleanup toward recovery. Follow the task notes for the background watch and reuse this thread."
             )
+        text += extra
         self.sync_replica(row["id"])
         latest = self.read(row["id"])
         if not latest or any(latest[k] != current[k] for k in ("updated_at", "hub_at")):
             return False
         self.handoffs.write(row["id"], "delivering")
         try:
-            self.backend.prompt(name, text, title=current["title"] or "")
+            self.backend.prompt(name, text, title=current["title"] or "", extra=extra)
         except BackendError as error:
             if error.code != "agent_prompt_stalled":
                 raise

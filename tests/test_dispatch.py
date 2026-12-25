@@ -97,7 +97,7 @@ def test_replica_sync_runs_before_the_prompt(tmp_path):
     backend = FakeBackend()
     seen = []
     real_prompt = backend.prompt
-    backend.prompt = lambda name, text, title="": (
+    backend.prompt = lambda name, text, title="", extra="": (
         seen.append(marker.exists()),
         real_prompt(name, text),
     )

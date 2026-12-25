@@ -22,7 +22,9 @@ agent choice, install and service setup.
   Rex with native input and acceptance. Retains launch receipts and
   reconciles a lost Rex reply by a unique receipt-tagged block. Remote Codex
   checks rex-tab-title with the recorded block and thread before prompting. Claude uses
-  a native initial prompt and retains the TUI's approval interactions.
+  a native initial prompt and retains the TUI's approval interactions. With a
+  prompt file present, both agents receive a short opening message (task title on
+  its own line, row id, the file's path) instead of the template body.
 - `src/agent_dispatch/dispatch.py` - one task: guards, adopt-by-agent-name,
   agent choice (title alias, then quota-axi), selected backend start bare ->
   wait idle -> prompt (a stalled prompt gets Enter, never a resend), then the

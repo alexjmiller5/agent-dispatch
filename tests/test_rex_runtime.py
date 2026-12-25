@@ -371,6 +371,31 @@ def test_disk_followup_reuses_live_thread_or_replaces_closed_one(tmp_path):
         assert fake.rows[second]["dispatch"] == "Started" and not native.queue
 
 
+def test_codex_dispatch_points_at_the_prompt_file_with_the_title_first(tmp_path):
+    fake, native, runtime, dispatcher = setup(tmp_path)
+    runtime.prompt_file = tmp_path / "prompt.md"
+    runtime.prompt_file.write_text("Work {task_id}.")
+    dispatcher.handle(fake.rows[TASK])
+    prompt = native.queue[0]["input"][0]["text"]
+    # Same short bootstrap Claude gets: title on its own line, row id, template path.
+    assert prompt.startswith("Agent Dispatch sent you one task:\n\nCodex test\n\n")
+    assert TASK in prompt and str(runtime.prompt_file) in prompt
+    assert "Work " not in prompt
+    assert BLOCK in prompt
+
+
+def test_bootstrap_keeps_text_appended_after_the_template(tmp_path):
+    _, _, runtime, _ = setup(tmp_path)
+    runtime.prompt_file = tmp_path / "prompt.md"
+    runtime.prompt_file.write_text("Work {task_id}.")
+    text = runtime.bootstrap({"task": TASK}, "Work x.\nDisk low.", "T", "\nDisk low.")
+    assert text.endswith("that row.\n\nDisk low.") and "Work x" not in text
+    runtime.prompt_file = None
+    assert runtime.bootstrap({"task": TASK}, "Work x.\nDisk low.\n", "T", "\nDisk low.") == (
+        "Work x.\nDisk low."
+    )
+
+
 def test_remote_codex_requests_title_only_for_unnamed_window(tmp_path):
     fake, native, runtime, dispatcher = setup(tmp_path)
     del runtime.title_guidance

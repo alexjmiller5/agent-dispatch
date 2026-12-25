@@ -324,16 +324,31 @@ class RexCodex:
             "Keep that title on resumes and follow-ups. Preserve manual names.\n\n"
         )
 
-    def prompt(self, name, text, title=""):
+    def bootstrap(self, worker, text, title="", extra=""):
+        # Point the agent at the template, keeping the task body out of argv, Rex's block
+        # command and the pane. The title gets its own line so the user can spot the task.
+        if not (self.prompt_file and self.prompt_file.is_file()):
+            return text.strip()
+        shown = " ".join((title or "").split())
+        return (
+            "Agent Dispatch sent you one task:\n\n"
+            + (f"{shown}\n\n" if shown else "")
+            + f"soma `tasks` row {worker['task']}. "
+            f"Read {self.prompt_file} and follow it; {{task_id}} there is that row."
+            + (f"\n\n{extra.strip()}" if extra.strip() else "")
+        )
+
+    def prompt(self, name, text, title="", extra=""):
         self.ready(name)
         worker = self.get(name)
         if worker.get("kind") == "claude":
-            return self.launch_claude(name, worker, text, title)
+            return self.launch_claude(name, worker, self.bootstrap(worker, text, title, extra))
         text = (
+            f"{self.bootstrap(worker, text, title, extra)}\n\n"
             f"Your interactive Codex terminal is Rex block {worker['block']}. "
-            "Shell commands run from the Codex app-server and may lack REX_BLOCK.\n\n"
-            f"{self.title_guidance(worker)}{text}"
-        )
+            "Shell commands run from the Codex app-server and may lack REX_BLOCK."
+            f"\n\n{self.title_guidance(worker)}"
+        ).strip()
         try:
             status = submit(self.call_codex, self.receipts, worker["task"], worker["thread"], text)[
                 "status"
@@ -343,22 +358,10 @@ class RexCodex:
         if status != "accepted":
             raise BackendError("delivery_pending", f"Codex delivery is {status}")
 
-    def launch_claude(self, name, worker, text, title=""):
+    def launch_claude(self, name, worker, bootstrap):
         if worker.get("launched"):
             raise BackendError("delivery_pending", "Claude launch already attempted")
         try:
-            # Point Claude at the template, keeping the task body out of argv and Rex's block
-            # command. The title gets its own line so the user can spot the task in the pane.
-            if self.prompt_file and self.prompt_file.is_file():
-                shown = " ".join((title or "").split())
-                bootstrap = (
-                    "Agent Dispatch sent you one task:\n\n"
-                    + (f"{shown}\n\n" if shown else "")
-                    + f"soma `tasks` row {worker['task']}. "
-                    f"Read {self.prompt_file} and follow it; {{task_id}} there is that row."
-                )
-            else:
-                bootstrap = text.strip()
             worker.update(launched=True, bootstrap=bootstrap)
             path = self.worker_path(name)
             durable_write(path, json.dumps(worker))
