@@ -83,7 +83,7 @@ def test_requested_task_gets_a_claude_agent_tab_and_is_marked_started(tmp_path):
     name = agent_name(TASK)
     assert start[2] == name and start[start.index("--kind") + 1] == "claude"
     assert start[start.index("--pane") + 1] == "w1:p1"
-    assert start[start.index("--") + 1 :] == ("--model", "claude-opus-5-5")
+    assert start[start.index("--") + 1 :] == ()
     prompt = backend.call("agent prompt")
     assert TASK in prompt[3] and "Compare standing desks for the office" in prompt[3]
     assert fake.rows[TASK]["dispatch"] == "Started"

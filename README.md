@@ -165,7 +165,8 @@ checks, stream access and reviewed candidate floor are verified.
    check). Built-in table: `opus` -> Claude `claude-opus-5-5`, `sonnet` ->
    `claude-sonnet-5`, `fable 5.1` -> `claude-fable-5-1`, `codex` -> Codex at
    medium reasoning effort (its configured model).
-2. Otherwise the default agent (`opus`) when [quota-axi](https://github.com/kunchenguid/quota-axi)
+2. Otherwise Claude with its configured model (or the alias set by
+   `defaultAgent`) when [quota-axi](https://github.com/kunchenguid/quota-axi)
    shows its provider at or above `minQuotaPercent` (1), else the fallback
    (`codex`) by the same test. Claude counts as available when any configured
    Claude account is; Codex reads the first Codex account, the one the app

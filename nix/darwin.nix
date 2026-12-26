@@ -264,7 +264,7 @@ in
     defaultAgent = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "Alias used while its provider has quota left (null: opus).";
+      description = "Alias used while its provider has quota left (null: Claude with its configured model).";
     };
 
     fallbackAgent = lib.mkOption {

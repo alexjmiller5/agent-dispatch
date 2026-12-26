@@ -478,8 +478,8 @@ class Dispatcher:
             and "codex" in agents
         ):
             return agents["codex"], "repeat disk prompts use the native Codex queue"
-        for role in ("default_agent", "fallback_agent"):
-            spec = agents[getattr(self.settings, role)]
+        for alias in (self.settings.default_agent, self.settings.fallback_agent):
+            spec = agents[alias] if alias is not None else AgentSpec(kind="claude")
             percent = left.get(spec.kind)
             if percent is not None and percent >= floor:
                 return spec, f"{spec.kind} quota {percent:g}% left"

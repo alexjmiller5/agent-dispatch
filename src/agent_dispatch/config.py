@@ -87,7 +87,7 @@ class Settings(BaseSettings):
         default_factory=lambda: _xdg("XDG_CONFIG_HOME", ".config") / "prompt.md"
     )
     agents: dict[str, AgentSpec] = Field(default_factory=lambda: dict(DEFAULT_AGENTS))
-    default_agent: str = "opus"  # used while its provider has quota left
+    default_agent: str | None = None  # No alias: use Claude’s configured model.
     fallback_agent: str = "codex"  # used when the default's provider has none
     quota_axi: str = "quota-axi"
     min_quota_percent: float = Field(default=1, ge=0, le=100)
@@ -132,7 +132,7 @@ class Settings(BaseSettings):
         if self.due_tasks_enabled and self.due_tasks_since is None:
             raise ValueError("due_tasks_since is required before enabling automatic dispatch")
         for name in (self.default_agent, self.fallback_agent):
-            if name not in self.agents:
+            if name is not None and name not in self.agents:
                 raise ValueError(f"agent {name!r} is not in the agents table")
         return self
 
